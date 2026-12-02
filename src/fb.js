@@ -25,6 +25,7 @@ export const FLOW = ['Pendiente', 'Aceptado', 'En preparación', 'Listo', 'Entre
 const STAFF = {
  'bbb@fuego.test': 'Empleado',
  'ccc@fuego.test': 'Propietario',
+ 'ddd@fuego.test': 'Empleado',
 }
 
 export const roleOf = e => STAFF[(e || '').toLowerCase()] || 'Cliente'

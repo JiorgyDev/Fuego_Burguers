@@ -1,6 +1,7 @@
 .p-app {
  min-height: 100vh;
  background: #e9e1cf;
+ overflow-x: hidden;
 }
 
 .p-top {
@@ -105,6 +106,7 @@
  border-radius: 1rem;
  padding: 1.2rem;
  border: 1px solid #2a171018;
+ min-width: 0;
 }
 
 .p-card h3 {
@@ -199,6 +201,7 @@
  background: #2a171044;
  position: relative;
  padding: 0;
+ flex-shrink: 0;
 }
 
 .p-sw.on {
@@ -219,7 +222,8 @@
  left: 1.6rem;
 }
 
-.p-app input {
+/* Solo los campos numéricos (precio/stock) son angostos */
+.p-app input[type="number"] {
  width: 90px;
 }
 
@@ -241,6 +245,7 @@
  display: grid;
  grid-template-columns: repeat(15, 1fr);
  width: 180px;
+ max-width: 100%;
  margin: 1rem auto;
  padding: 8px;
  background: #fff;
@@ -275,6 +280,198 @@
 
 @media (max-width: 800px) {
  .p-two {
+  grid-template-columns: 1fr;
+ }
+}
+
+/* Formulario Crear usuario: inputs anchos */
+.p-app .usr-form {
+ display: grid;
+ grid-template-columns: 1fr 1fr;
+ gap: 1rem 1.25rem;
+}
+
+.p-app .usr-form label {
+ display: grid;
+ gap: .35rem;
+ min-width: 0;
+}
+
+.p-app .usr-form label.full {
+ grid-column: 1 / -1;
+}
+
+.p-app .usr-form input {
+ width: 100%;
+ box-sizing: border-box;
+ padding: .75rem 1rem;
+ font-size: 1rem;
+}
+
+@media (max-width: 800px) {
+ .p-app .usr-form {
+  grid-template-columns: 1fr;
+ }
+}
+
+/* Botón "Desactivar / Activar" y otros .btn.alt dentro de las tarjetas */
+.p-app .p-card .btn.alt {
+ background: #fff;
+ color: var(--red);
+ border: 2px solid var(--red);
+ font-weight: 600;
+ opacity: 1;
+}
+
+.p-app .p-card .btn.alt:hover:not(:disabled) {
+ background: var(--red);
+ color: #fff;
+}
+
+.p-app .p-card .btn.alt:disabled {
+ opacity: .5;
+}
+
+/* ================= RESPONSIVE ================= */
+
+/* Seguridad general: nada se sale de la pantalla */
+.p-app img,
+.p-app canvas,
+.p-app svg {
+ max-width: 100%;
+ height: auto;
+}
+
+.p-app select {
+ max-width: 100%;
+}
+
+/* Tablet */
+@media (max-width: 800px) {
+ .p-top {
+  padding: .7rem 1rem;
+ }
+
+ .p-main {
+  padding: 1.25rem 1rem 3rem;
+ }
+}
+
+/* Celular */
+@media (max-width: 600px) {
+ /* Cabecera: marca arriba, el resto en una fila que se acomoda */
+ .p-top {
+  gap: .6rem;
+ }
+
+ .p-brand {
+  flex: 1 1 100%;
+  margin-right: 0;
+  font-size: 1.1rem;
+ }
+
+ .p-roles {
+  flex: 1 1 auto;
+ }
+
+ .p-roles button {
+  flex: 1;
+  padding: .45rem .8rem;
+ }
+
+ /* Pestañas: una sola fila que se desliza con el dedo */
+ .p-tabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  margin: 0 -1rem 1.25rem;
+  padding: 0 1rem .2rem;
+ }
+
+ .p-tabs::-webkit-scrollbar {
+  display: none;
+ }
+
+ .p-tabs button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: .5rem .9rem;
+ }
+
+ /* Tarjetas y números más compactos */
+ .p-card {
+  padding: 1rem;
+  border-radius: .9rem;
+ }
+
+ .p-grid {
+  grid-template-columns: 1fr 1fr;
+  gap: .7rem;
+ }
+
+ .p-stat b {
+  font-size: 1.6rem;
+ }
+
+ .p-card h3 {
+  font-size: 1.1rem;
+ }
+
+ /* Gráfico de barras: las 13 barras caben en pantalla chica */
+ .p-bars {
+  gap: .2rem;
+  height: 140px;
+ }
+
+ .p-bars div {
+  font-size: .6rem;
+ }
+
+ /* Filas de lista: el texto arriba, los botones y badges debajo */
+ .p-row {
+  align-items: flex-start;
+ }
+
+ .p-row > span:first-child {
+  flex: 1 1 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+ }
+
+ .p-row > span:not(:first-child) {
+  flex-wrap: wrap;
+  max-width: 100%;
+ }
+
+ /* Botones fáciles de tocar */
+ .p-app .btn {
+  min-height: 44px;
+ }
+
+ /* Inputs a 16px para que el celular no haga zoom al escribir */
+ .p-app input,
+ .p-app select {
+  font-size: 16px;
+ }
+
+ .p-app .usr-head {
+  flex-wrap: wrap;
+  gap: .6rem;
+ }
+
+ .p-app .usr-head select {
+  width: 100%;
+ }
+
+ .p-time {
+  font-size: 1.4rem;
+ }
+}
+
+/* Celulares muy pequeños */
+@media (max-width: 380px) {
+ .p-grid {
   grid-template-columns: 1fr;
  }
 }
