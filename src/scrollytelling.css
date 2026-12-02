@@ -1,0 +1,147 @@
+/* ============================================================
+   scrollytelling.css
+   Estilos de las secciones nuevas, antes embebidos en cada .jsx.
+   Importar DESPUÉS de styles.css para que no haya conflictos.
+   ============================================================ */
+
+/* ── Historia (sticky storytelling) ── */
+.hist-stick {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  align-items: center;
+  gap: 2rem;
+  padding: 4.5rem max(1.25rem, calc((100vw - 1100px) / 2)) 2rem;
+  color: var(--bone);
+}
+.hist-text { position: relative; z-index: 1; }
+.hist-text h2 {
+  color: var(--bone);
+  font-size: clamp(2.2rem, 6vw, 4.6rem);
+  margin-bottom: 1.2rem;
+}
+.hist-text p {
+  max-width: 30rem;
+  font-size: clamp(1rem, 2.2vw, 1.2rem);
+  opacity: .85;
+}
+.hist-copy { min-height: 15rem; }
+.hist-steps { display: flex; gap: .5rem; margin-top: 2rem; max-width: 20rem; }
+.hist-steps button {
+  flex: 1; height: 28px; background: none; padding: 0; position: relative;
+}
+.hist-steps button::after {
+  content: ''; position: absolute; left: 0; right: 0; top: 12px; height: 3px;
+  border-radius: 3px; background: #fff4e633; transition: background .3s;
+}
+.hist-steps button.on::after { background: var(--gold); }
+.hist-visual {
+  position: relative; z-index: 1; justify-self: center;
+  width: min(100%, 420px); aspect-ratio: 1;
+  display: grid; place-items: center;
+}
+.hist-disc {
+  position: absolute; inset: 8%; border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, #f77f00 0%, #d62828 60%, #8f1d14 100%);
+  box-shadow: 0 0 80px #f77f0040;
+}
+.hist-ring {
+  position: absolute; inset: 0; border-radius: 50%;
+  border: 2px dashed #fff4e655;
+}
+.hist-emoji { position: relative; font-size: clamp(6rem, 22vw, 11rem); line-height: 1; }
+.hist-glow {
+  position: absolute; width: 70vw; height: 70vw; right: -20%; top: -10%;
+  border-radius: 50%; background: radial-gradient(circle, #f77f0040, transparent 65%);
+  pointer-events: none;
+}
+@media (max-width: 720px) {
+  .hist-stick {
+    grid-template-columns: 1fr; align-content: center; gap: .5rem;
+    padding-top: 5rem;
+  }
+  .hist-visual { order: -1; width: min(52vw, 230px); }
+  .hist-copy { min-height: 13rem; }
+}
+
+
+/* ── Menú (carrusel) ── */
+.menu-rail {
+  display: flex; gap: 1.25rem;
+  overflow-x: auto; overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory; scroll-padding-left: 1.25rem;
+  margin: 0 -1.25rem; padding: .5rem 1.25rem 1.5rem;
+  scrollbar-width: none; cursor: grab; user-select: none;
+  -webkit-overflow-scrolling: touch;
+}
+.menu-rail::-webkit-scrollbar { display: none; }
+.menu-rail:focus-visible { outline: 3px solid var(--gold); outline-offset: -3px; border-radius: 1rem; }
+.menu-rail > .card { flex: 0 0 min(78vw, 300px); scroll-snap-align: start; }
+
+
+/* ── Navegación: puntos laterales, enlace activo y scroll ── */
+section[id] { scroll-margin-top: 3.5rem; }
+nav a.on { border-bottom: 2px solid var(--gold); padding-bottom: 2px; }
+
+.sdots {
+  position: fixed; right: 1rem; top: 50%; transform: translateY(-50%);
+  z-index: 35; list-style: none; margin: 0; padding: 0;
+  display: none; flex-direction: column; gap: .35rem;
+}
+.sdots a {
+  display: flex; align-items: center; justify-content: flex-end; gap: .6rem;
+  padding: .3rem .2rem; text-decoration: none;
+}
+.sdots i {
+  width: 12px; height: 12px; border-radius: 50%;
+  background: var(--bone); border: 2px solid var(--coffee);
+  transition: transform .3s, background .3s;
+}
+.sdots a.on i { background: var(--gold); transform: scale(1.4); }
+.sdots a:hover i, .sdots a:focus-visible i { transform: scale(1.3); }
+.sdots a:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 999px; }
+.sdots .lbl {
+  background: var(--coffee); color: var(--bone); font-size: .8rem;
+  padding: .2rem .65rem; border-radius: 999px; white-space: nowrap;
+  opacity: 0; transform: translateX(6px); pointer-events: none;
+  transition: opacity .25s, transform .25s;
+}
+.sdots a:hover .lbl, .sdots a:focus-visible .lbl { opacity: 1; transform: none; }
+
+@media (min-width: 900px) { .sdots { display: flex; } }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .sdots i, .sdots .lbl { transition: none; }
+}
+
+
+/* ── Contacto ── */
+.ct-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 1.1rem; }
+.ct-list li { display: flex; gap: .9rem; align-items: flex-start; }
+.ct-ico { font-size: 1.5rem; line-height: 1.2; }
+.ct-list small { display: block; opacity: .65; font-size: .85rem; }
+.ct-list .v { font-size: 1.15rem; }
+.ct-list a.v {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--gold);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+  transition: color .2s, text-decoration-color .2s;
+}
+.ct-list a.v:hover { color: var(--red); text-decoration-color: var(--red); }
+.ct-pend { opacity: .6; font-style: italic; }
+.ct-map {
+  height: 260px; border-radius: 16px; border: 2px solid var(--gold);
+  overflow: hidden; display: grid; place-items: center; text-align: center; padding: 1rem;
+}
+.ct-map.live { display: block; padding: 0; }
+.ct-map iframe { width: 100%; height: 100%; border: 0; display: block; }
+
+/* ── Movimiento reducido ── */
+@media (prefers-reduced-motion: reduce) {
+  .hist-steps button::after { transition: none; }
+}
