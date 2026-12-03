@@ -7,9 +7,9 @@ import { Words, Weave, EASE } from '../components/motion'
    instagram: usuario con o sin @, ej. '@fuegohamburguesas'
    mapUrl: la URL del "Insertar un mapa" de Google Maps (la que va en src="...") */
 const INFO = {
-  direccion: '',
-  horario: '',
-  whatsapp: '',
+  direccion: 'San pedro',
+  horario: '17:00 a 22:00',
+  whatsapp: '75246613',
   instagram: '',
   mapUrl: '',
 }
@@ -18,20 +18,20 @@ function filas(info) {
   const wa = info.whatsapp.replace(/\D/g, '')
   const ig = info.instagram.replace('@', '').trim()
   return [
-    { e: '📍', label: 'Dirección', value: info.direccion },
-    { e: '⏰', label: 'Horario', value: info.horario },
+    { e: '📍', label: 'Dirección: ', value: info.direccion },
+    { e: '⏰', label: 'Horario ', value: info.horario },
     {
       e: '💬',
-      label: 'WhatsApp',
+      label: 'WhatsApp ',
       value: info.whatsapp,
       href: wa ? `https://wa.me/${wa}` : '',
     },
-    {
-      e: '📷',
-      label: 'Instagram',
-      value: ig ? '@' + ig : '',
-      href: ig ? `https://instagram.com/${ig}` : '',
-    },
+    // {
+    //   e: '📷',
+    //   label: 'Instagram',
+    //   value: ig ? '@' + ig : '',
+    //   href: ig ? `https://instagram.com/${ig}` : '',
+    // },
   ]
 }
 

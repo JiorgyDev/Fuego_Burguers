@@ -22,7 +22,7 @@ import {
  useScroll,
  useTransform,
 } from 'framer-motion'
-import { CATS, PROMOS, money } from './data'
+import { CATS, PROMOS, money, soloMartes, esMartes } from './data'
 import useMenu, { agotado } from './useMenu'
 import Hero from './sections/Hero'
 import Historia from './sections/Historia'
@@ -201,6 +201,7 @@ export default function App() {
 
  const add = p => {
   if (agotado(p)) return say(`${p.name} está agotado`)
+  if (soloMartes(p) && !esMartes()) return say(`${p.name} es solo los martes`)
   const hay = typeof p.stock === 'number' ? p.stock : Infinity
   if ((cart[p.id] || 0) >= hay) return say(`Solo quedan ${hay} de ${p.name}`)
   setCart(c => ({ ...c, [p.id]: (c[p.id] || 0) + 1 }))
@@ -219,6 +220,16 @@ export default function App() {
    setOpen(false)
    setLogin(true)
    return
+  }
+  // Si quedó en el carrito una promo de martes y ya no es martes, se quita
+  const promo = items.find(p => soloMartes(p) && !esMartes())
+  if (promo) {
+   setCart(c => {
+    const n = { ...c }
+    delete n[promo.id]
+    return n
+   })
+   return say(`${promo.name} es solo los martes. Lo quitamos de tu pedido.`)
   }
   const sin = items.find(
    p => agotado(p) || (typeof p.stock === 'number' && p.q > p.stock)
@@ -498,9 +509,7 @@ export default function App() {
     </div>
    </Club>
 
-   
-
-   <Contacto /> 
+   <Contacto />
    <Footer />
 
    <AnimatePresence>
