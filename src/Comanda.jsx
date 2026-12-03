@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { collection, doc, runTransaction, serverTimestamp } from 'firebase/firestore'
 import { db, auth } from './fb'
 import useMenu, { agotado } from './useMenu'
-import { CAT_ICONS } from './data'
+import { CAT_ICONS, soloMartes, esMartes } from './data'
 import './Comanda.css'
 
 // El menú viene de Firestore (useMenu). Las categorías y sus íconos se definen en data.js.
@@ -10,6 +10,9 @@ const CATS = CAT_ICONS
 
 const bs = n => 'Bs ' + n.toFixed(2)
 const hoy = () => new Date().toLocaleDateString('sv-SE')
+
+// Promo de martes en cualquier otro día: no se puede vender
+const cerrado = p => soloMartes(p) && !esMartes()
 
 export default function Comanda() {
  const { list } = useMenu()
@@ -41,9 +44,14 @@ export default function Comanda() {
   : MENU.find(m => m.cat === cat)?.items || []
  const tope = p => (typeof p?.stock === 'number' ? p.stock : Infinity) // cuántas unidades se pueden pedir como máximo
 
+ // ¿Ya hay en la comanda una promo de martes y hoy no es martes?
+ const promoCerrada = rows.find(r => cerrado({ id: r.id, name: r.d }))
+
  const add = pr => {
   setMsg(null)
   if (agotado(pr)) return
+  if (cerrado(pr))
+   return setMsg({ t: 'err', x: `${pr.name} es solo los martes.` })
   if ((lines[pr.name]?.q || 0) >= tope(pr))
    return setMsg({ t: 'err', x: `Solo quedan ${pr.stock} de ${pr.name}.` })
   setLines(s => ({
@@ -53,6 +61,8 @@ export default function Comanda() {
  }
 
  const change = (d, n) => {
+  if (n > 0 && cerrado(byName[d] || { id: lines[d]?.id, name: d }))
+   return setMsg({ t: 'err', x: `${d} es solo los martes.` })
   if (n > 0 && lines[d].q >= tope(byName[d]))
    return setMsg({ t: 'err', x: `Solo quedan ${byName[d].stock} de ${d}.` })
   setLines(s => {
@@ -76,6 +86,11 @@ export default function Comanda() {
  const save = async () => {
   if (!mesa.trim()) return setMsg({ t: 'err', x: 'Escribe el número de mesa.' })
   if (!rows.length) return setMsg({ t: 'err', x: 'Agrega al menos un producto.' })
+  if (promoCerrada)
+   return setMsg({
+    t: 'err',
+    x: `${promoCerrada.d} es solo los martes. Quítalo de la comanda para continuar.`,
+   })
   setBusy(true)
   try {
    await runTransaction(db, async tx => {
@@ -165,24 +180,28 @@ export default function Comanda() {
      <div className="cmd-items">
       {shown.length ? (
        shown.map(p => {
-        const ag = agotado(p)
+        const ag = agotado(p),
+         cerr = cerrado(p),
+         off = ag || cerr
         return (
          <button
           key={p.id}
           className={lines[p.name] ? 'on' : ''}
-          disabled={ag}
-          style={ag ? { opacity: .45 } : null}
+          disabled={off}
+          style={off ? { opacity: .45 } : null}
           onClick={() => add(p)}
          >
           <span className="n">
            {p.name}
-           {typeof p.stock === 'number' && !ag && (
+           {typeof p.stock === 'number' && !off && (
             <small style={{ display: 'block', opacity: .7 }}>
              quedan {p.stock}
             </small>
            )}
           </span>
-          <span className="p">{ag ? 'Agotado' : bs(p.price)}</span>
+          <span className="p">
+           {ag ? 'Agotado' : cerr ? 'Solo martes' : bs(p.price)}
+          </span>
           {lines[p.name] && <i>{lines[p.name].q}</i>}
          </button>
         )
@@ -260,13 +279,23 @@ export default function Comanda() {
       <b>{bs(total)}</b>
      </div>
 
+     {promoCerrada && (
+      <p className="cmd-msg err" role="alert">
+       {promoCerrada.d} es solo los martes. Quítalo de la comanda para poder
+       tomar el pedido.
+      </p>
+     )}
      {msg && (
       <p className={'cmd-msg ' + msg.t} role="status">
        {msg.x}
       </p>
      )}
      <div className="cmd-actions">
-      <button className="btn red" onClick={save} disabled={busy}>
+      <button
+       className="btn red"
+       onClick={save}
+       disabled={busy || !!promoCerrada}
+      >
        {busy ? 'Guardando…' : 'Tomar pedido'}
       </button>
       <button className="btn alt" onClick={print}>

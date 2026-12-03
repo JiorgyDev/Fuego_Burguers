@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence, MotionConfig, animate } from 'framer-motion'
-import { PRODUCTS, money } from './data'
+import { PRODUCTS, money, soloMartes, esMartes } from './data'
 import { signOut } from 'firebase/auth'
 import {
  doc,
@@ -48,6 +48,9 @@ const fechaTs = c => (c.ts?.toDate ? c.ts.toDate() : new Date())
 const hora = c =>
  fechaTs(c).toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' })
 
+// Nombre corto de quien registró la comanda (lo que va antes de la @ de su correo)
+const quien = c => (c.by || '—').split('@')[0]
+
 // ---- Pagos: una comanda puede tener un solo método (c.pago) o varios (c.pagos, cuenta dividida) ----
 // Devuelve [[método, monto], ...]. Las comandas viejas siguen contando igual que antes.
 const partesPago = c =>
@@ -78,28 +81,38 @@ const etiqueta = c =>
   ? [...new Set(c.pagos.map(p => (p.metodo || '').split(':')[0]))].join(' + ')
   : c.pago || 'Pagado'
 
-const lineasPedido = o => (o.items || []).map(i => `${i.q}× ${i.n}`).join(', ')
+const lineasPedido = o =>
+ (o.items || [])
+  .map(i => `${i.q}× ${i.n}${i.nota ? ` (${i.nota})` : ''}`)
+  .join(', ')
 const falta = c => Math.max(0, (Number(c.total) || 0) - (Number(c.cobrado) || 0))
 
-// Lee en tiempo real solo las comandas del día elegido (solo personal, según las reglas de Firestore)
-function useComandas(f) {
+// Lee en tiempo real las comandas del día elegido (solo personal, según las reglas de Firestore).
+// Si se pasa `by` (correo), trae únicamente las comandas registradas por esa persona.
+function useComandas(f, by) {
  const [st, setSt] = useState({ list: [], err: '' })
 
- useEffect(
-  () =>
-   onSnapshot(
-    query(collection(db, 'comandas'), where('fecha', '==', f), limit(500)),
-    s =>
-     setSt({
-      list: s.docs
-       .map(d => ({ id: d.id, ...d.data() }))
-       .sort((a, b) => fechaTs(b) - fechaTs(a)),
-      err: '',
-     }),
-    e => setSt({ list: [], err: e.code || e.message })
-   ),
-  [f]
- )
+ useEffect(() => {
+  const q = by
+   ? query(
+      collection(db, 'comandas'),
+      where('fecha', '==', f),
+      where('by', '==', by),
+      limit(500)
+     )
+   : query(collection(db, 'comandas'), where('fecha', '==', f), limit(500))
+  return onSnapshot(
+   q,
+   s =>
+    setSt({
+     list: s.docs
+      .map(d => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => fechaTs(b) - fechaTs(a)),
+     err: '',
+    }),
+   e => setSt({ list: [], err: e.code || e.message })
+  )
+ }, [f, by])
 
  return st
 }
@@ -474,12 +487,46 @@ function Owner() {
    'Club y auditoría',
   ],
   [t, setT] = useState(tabs[0]),
-  [f, setF] = useState(hoy())
+  [f, setF] = useState(hoy()),
+  [emp, setEmp] = useState('todos')
  const orders = useOrders(),
   { list, err } = useComandas(f),
   day = list.filter(c => c.fecha === f),
-  paid = day.filter(esPagada),
-  pend = day.filter(c => !esPagada(c)).reduce((s, c) => s + falta(c), 0)
+  // Empleados que registraron comandas ese día (para el filtro y los totales)
+  empleados = [...new Set(day.map(c => c.by).filter(Boolean))].sort(),
+  opciones =
+   emp !== 'todos' && !empleados.includes(emp)
+    ? [...empleados, emp].sort()
+    : empleados,
+  vista = emp === 'todos' ? day : day.filter(c => c.by === emp),
+  paid = vista.filter(esPagada),
+  pend = vista.filter(c => !esPagada(c)).reduce((s, c) => s + falta(c), 0)
+
+ const filtro = (
+  <label
+   className="p-note"
+   style={{
+    display: 'inline-flex',
+    gap: '.6rem',
+    alignItems: 'center',
+    margin: '0 0 1rem 1rem',
+   }}
+  >
+   Empleado
+   <select
+    value={emp}
+    onChange={e => setEmp(e.target.value)}
+    aria-label="Filtrar por empleado"
+   >
+    <option value="todos">Todos</option>
+    {opciones.map(e => (
+     <option key={e} value={e}>
+      {quien({ by: e })}
+     </option>
+    ))}
+   </select>
+  </label>
+ )
 
  return (
   <>
@@ -495,6 +542,7 @@ function Owner() {
      {t === 'Resumen' && (
       <>
        <DayPicker f={f} set={setF} />
+       {filtro}
        <Resumen day={paid} pend={pend} />
       </>
      )}
@@ -502,17 +550,47 @@ function Owner() {
       <div className="p-card">
        <h3>Comandas</h3>
        <DayPicker f={f} set={setF} />
-       {day.length ? (
-        day.map(c => (
+       {filtro}
+       {emp === 'todos' && empleados.length > 0 && (
+        <div style={{ marginBottom: '1rem' }}>
+         {empleados.map(e => {
+          const mias = day.filter(c => c.by === e),
+           cobradas = mias.filter(esPagada)
+          return (
+           <div key={e} className="p-row">
+            <span>
+             <b>👤 {quien({ by: e })}</b>{' '}
+             <small>
+              · {mias.length} {mias.length === 1 ? 'comanda' : 'comandas'}
+             </small>
+            </span>
+            <b>{bs(cobradas.reduce((s, c) => s + c.total, 0))}</b>
+           </div>
+          )
+         })}
+        </div>
+       )}
+       {vista.length ? (
+        vista.map(c => (
          <div key={c.id} className="p-row">
           <span>
-           <b>Mesa {c.mesa}</b> · {hora(c)} · {(c.by || '').split('@')[0]}
+           <b>Mesa {c.mesa}</b> · {hora(c)}
            <br />
            <small>
             {(c.items || []).map(i => `${i.cant}× ${i.desc}`).join(', ')}
            </small>
           </span>
-          <span>
+          <span
+           style={{
+            display: 'flex',
+            gap: '.5rem',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+           }}
+          >
+           <span className="p-badge" title={c.by || ''}>
+            👤 {quien(c)}
+           </span>
            {bs(c.total)}{' '}
            <span className={'p-badge' + (esPagada(c) ? ' ok' : '')}>
             {esPagada(c)
@@ -526,9 +604,9 @@ function Owner() {
        ) : (
         <p>No hay comandas este día.</p>
        )}
-       {day.length > 0 && (
+       {vista.length > 0 && (
         <div className="p-row">
-         <b>Total cobrado del día</b>
+         <b>Total cobrado{emp === 'todos' ? ' del día' : ' de ' + quien({ by: emp })}</b>
          <b>{bs(paid.reduce((s, c) => s + c.total, 0))}</b>
         </div>
        )}
@@ -843,9 +921,9 @@ function Historial({ email }) {
  )
 }
 
-// Lista las comandas de hoy (mesas y pedidos web) para imprimir el ticket de cocina de cualquiera
-function ImprimirComandas() {
- const { list, err } = useComandas(hoy())
+// Lista las comandas de hoy de ESTE empleado (mesas y pedidos web que cobró él) para imprimir el ticket de cocina
+function ImprimirComandas({ email }) {
+ const { list, err } = useComandas(hoy(), email)
  const lista = list.filter(c => c.origen !== 'canje').slice(0, 20)
 
  const imprimir = c =>
@@ -862,7 +940,7 @@ function ImprimirComandas() {
  return (
   <div className="p-card" style={{ marginTop: '1.25rem' }}>
    <h3>
-    Imprimir para cocina <small>(comandas de hoy)</small>
+    Imprimir para cocina <small>(tus comandas de hoy)</small>
    </h3>
    {err && (
     <p className="p-note">No se pudieron leer las comandas ({err}).</p>
@@ -892,9 +970,280 @@ function ImprimirComandas() {
      </div>
     ))
    ) : (
-    <p>Aún no hay comandas hoy.</p>
+    <p>Aún no tienes comandas hoy.</p>
    )}
   </div>
+ )
+}
+
+// ---- Aviso de pedidos web nuevos: sonido, vibración, notificación, título de la pestaña y banner ----
+// Todo se hace en el navegador (sin archivos de sonido). Funciona mientras la pestaña del panel esté abierta.
+const AVISO_KEY = 'avisoPedidosWeb'
+
+const tono = (c, f, t0, dur) => {
+ const o = c.createOscillator(),
+  g = c.createGain()
+ o.type = 'sine'
+ o.frequency.value = f
+ g.gain.setValueAtTime(0.0001, t0)
+ g.gain.exponentialRampToValueAtTime(0.7, t0 + 0.02)
+ g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur)
+ o.connect(g)
+ g.connect(c.destination)
+ o.start(t0)
+ o.stop(t0 + dur + 0.05)
+}
+
+// "Ding-dong ding-dong"
+const campana = c => {
+ const t = c.currentTime
+ ;[880, 1175, 880, 1175].forEach((f, i) => tono(c, f, t + i * 0.25, 0.22))
+}
+
+function useAvisoPedidos(orders) {
+ const [on, setOnRaw] = useState(() => {
+   try {
+    return localStorage.getItem(AVISO_KEY) !== 'off'
+   } catch {
+    return true
+   }
+  }),
+  [locked, setLocked] = useState(false),
+  [perm, setPerm] = useState(() =>
+   typeof Notification !== 'undefined' ? Notification.permission : 'no'
+  )
+ const ctxRef = useRef(null),
+  seen = useRef(null)
+ const pend = orders.filter(o => o.st === 0)
+
+ const setOn = v => {
+  setOnRaw(v)
+  try {
+   localStorage.setItem(AVISO_KEY, v ? 'on' : 'off')
+  } catch {}
+ }
+
+ const ctx = () => {
+  if (!ctxRef.current) {
+   const AC = window.AudioContext || window.webkitAudioContext
+   if (!AC) return null
+   ctxRef.current = new AC()
+  }
+  return ctxRef.current
+ }
+
+ // Suena solo si el navegador ya permite audio; si no, avisa que está bloqueado
+ const sonar = () => {
+  const c = ctx()
+  if (!c) return
+  if (c.state === 'running') {
+   campana(c)
+   setLocked(false)
+  } else {
+   setLocked(true)
+   c.resume()
+    .then(() => setLocked(c.state !== 'running'))
+    .catch(() => {})
+  }
+ }
+
+ // Botón "Probar sonido": al ser un toque del usuario, también desbloquea el audio y pide permiso de notificaciones
+ const probar = async () => {
+  const c = ctx()
+  if (c) {
+   try {
+    await c.resume()
+   } catch {}
+   setLocked(c.state !== 'running')
+   if (c.state === 'running') campana(c)
+  }
+  try {
+   navigator.vibrate && navigator.vibrate(200)
+  } catch {}
+  if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+   try {
+    setPerm(await Notification.requestPermission())
+   } catch {}
+  }
+ }
+
+ // Cualquier toque o tecla en la página desbloquea el sonido
+ useEffect(() => {
+  const c = ctx()
+  setLocked(!!c && c.state !== 'running')
+  const des = () => {
+   const k = ctx()
+   if (!k) return
+   if (k.state === 'running') return setLocked(false)
+   k.resume()
+    .then(() => setLocked(k.state !== 'running'))
+    .catch(() => {})
+  }
+  window.addEventListener('pointerdown', des)
+  window.addEventListener('keydown', des)
+  return () => {
+   window.removeEventListener('pointerdown', des)
+   window.removeEventListener('keydown', des)
+  }
+ }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+ // Los pedidos que ya estaban al abrir el panel no cuentan como "nuevos"
+ useEffect(() => {
+  const t = setTimeout(() => {
+   if (seen.current === null) seen.current = new Set()
+  }, 4000)
+  return () => clearTimeout(t)
+ }, [])
+
+ // Llega un pedido nuevo (pendiente) → sonido, vibración y notificación
+ useEffect(() => {
+  if (seen.current === null) {
+   if (orders.length) seen.current = new Set(orders.map(o => o.id))
+   return
+  }
+  const nuevos = pend.filter(o => !seen.current.has(o.id))
+  orders.forEach(o => seen.current.add(o.id))
+  if (!nuevos.length || !on) return
+  sonar()
+  try {
+   navigator.vibrate && navigator.vibrate([300, 150, 300, 150, 300])
+  } catch {}
+  try {
+   if (typeof Notification !== 'undefined' && Notification.permission === 'granted')
+    new Notification('🔔 Pedido web nuevo', {
+     body: nuevos.map(o => `#${o.num} · ${o.who}`).join('\n'),
+     tag: 'pedido-web',
+    })
+  } catch {}
+ }, [orders]) // eslint-disable-line react-hooks/exhaustive-deps
+
+ // Mientras haya pedidos sin aceptar, recuerda cada 20 segundos
+ useEffect(() => {
+  if (!on || !pend.length) return
+  const i = setInterval(sonar, 20000)
+  return () => clearInterval(i)
+ }, [on, pend.length]) // eslint-disable-line react-hooks/exhaustive-deps
+
+ // Título de la pestaña: "(2) 🔔 Pedido nuevo"
+ useEffect(() => {
+  const base = document.title
+  if (pend.length) document.title = `(${pend.length}) 🔔 Pedido nuevo`
+  return () => {
+   document.title = base
+  }
+ }, [pend.length])
+
+ // Mantiene la pantalla encendida mientras el aviso está activado (si el navegador lo permite)
+ useEffect(() => {
+  if (!on || !('wakeLock' in navigator)) return
+  let lock = null,
+   vivo = true
+  const pedir = async () => {
+   try {
+    lock = await navigator.wakeLock.request('screen')
+   } catch {}
+  }
+  pedir()
+  const vis = () => {
+   if (document.visibilityState === 'visible' && vivo) pedir()
+  }
+  document.addEventListener('visibilitychange', vis)
+  return () => {
+   vivo = false
+   document.removeEventListener('visibilitychange', vis)
+   try {
+    lock && lock.release()
+   } catch {}
+  }
+ }, [on])
+
+ return { on, setOn, locked, perm, pend: pend.length, probar }
+}
+
+function AvisoPedidos({ a }) {
+ return (
+  <>
+   {a.pend > 0 && (
+    <motion.div
+     role="alert"
+     animate={{ scale: [1, 1.02, 1] }}
+     transition={{ duration: 1.2, repeat: Infinity }}
+     style={{
+      position: 'sticky',
+      top: 8,
+      zIndex: 20,
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: '.8rem',
+      flexWrap: 'wrap',
+      background: 'var(--red)',
+      color: '#fff',
+      padding: '.8rem 1rem',
+      borderRadius: '1rem',
+      boxShadow: '0 6px 20px rgba(0,0,0,.25)',
+      marginBottom: '1rem',
+     }}
+    >
+     <b>
+      🔔 {a.pend} pedido{a.pend === 1 ? '' : 's'} web por aceptar
+     </b>
+     <button
+      className="btn"
+      style={{ background: '#fff', color: 'var(--red)', border: 0 }}
+      onClick={() =>
+       document
+        .getElementById('pedidos-digitales')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }
+     >
+      Ver pedidos
+     </button>
+    </motion.div>
+   )}
+   <div className="p-card" style={{ marginBottom: '1.25rem' }}>
+    <div className="p-row" style={{ border: 0, padding: 0 }}>
+     <span>
+      <b>🔔 Aviso de pedidos web</b>
+      <br />
+      <small>
+       Suena y vibra cuando llega un pedido nuevo. Deja esta pestaña abierta.
+      </small>
+     </span>
+     <span
+      style={{
+       display: 'flex',
+       gap: '.6rem',
+       alignItems: 'center',
+       flexWrap: 'wrap',
+      }}
+     >
+      <button
+       className={'p-sw' + (a.on ? ' on' : '')}
+       aria-label="Activar aviso de pedidos web"
+       onClick={() => a.setOn(!a.on)}
+      >
+       <motion.i layout />
+      </button>
+      <small>{a.on ? 'Activado' : 'Desactivado'}</small>
+      <button className="btn alt" onClick={a.probar}>
+       Probar sonido
+      </button>
+     </span>
+    </div>
+    {a.on && a.locked && (
+     <p className="p-note" style={{ margin: '.7rem 0 0' }}>
+      ⚠ El navegador tiene el sonido bloqueado. Toca «Probar sonido» (o
+      cualquier parte de la página) para activarlo.
+     </p>
+    )}
+    {a.on && a.perm === 'default' && (
+     <p className="p-note" style={{ margin: '.7rem 0 0' }}>
+      «Probar sonido» también te pedirá permiso para mostrar notificaciones.
+     </p>
+    )}
+   </div>
+  </>
  )
 }
 
@@ -908,6 +1257,8 @@ function Employee({ email }) {
   [msg, setMsg] = useState(''),
   [prod, setProd] = useState(''),
   [cw, setCw] = useState(null)
+
+ const aviso = useAvisoPedidos(orders)
 
  const gen = async t => {
   const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789',
@@ -954,6 +1305,7 @@ function Employee({ email }) {
     desc: i.n,
     pu: i.p,
     importe: i.q * i.p,
+    ...(i.nota ? { nota: i.nota } : {}),
    })),
    total: o.total,
    estado: 'pagado',
@@ -1041,7 +1393,12 @@ function Employee({ email }) {
  const cobroC = cobroO && {
   id: cobroO.id,
   total: Number(cobroO.total) || 0,
-  items: (cobroO.items || []).map(i => ({ cant: i.q, desc: i.n, pu: i.p })),
+  items: (cobroO.items || []).map(i => ({
+   cant: i.q,
+   desc: i.n,
+   pu: i.p,
+   nota: i.nota,
+  })),
   pagos: cobroO.pagos,
   cobrado: cobroO.cobrado,
   modo: cobroO.modo,
@@ -1079,8 +1436,12 @@ function Employee({ email }) {
   .filter(p => sale[p.id])
   .reduce((s, p) => s + p.price * sale[p.id], 0)
 
+ // Productos que se pueden vender ahora: con stock y, si es promo de martes, solo los martes
+ const vendible = p => !agotado(p) && !(soloMartes(p) && !esMartes())
+
  return (
   <>
+   <AvisoPedidos a={aviso} />
    {qr && (
     <motion.div
      ref={qrRef}
@@ -1109,7 +1470,7 @@ function Employee({ email }) {
 
    <Comanda />
    <EnCurso email={email} onPaid={gen} />
-   <ImprimirComandas />
+   <ImprimirComandas email={email} />
    <Historial email={email} />
 
    {cobroO && (
@@ -1132,7 +1493,7 @@ function Employee({ email }) {
    )}
 
    <div className="p-two" style={{ marginTop: '1.25rem' }}>
-    <div className="p-card">
+    <div className="p-card" id="pedidos-digitales">
      <h3>Pedidos digitales</h3>
      <AnimatePresence>
       {orders
@@ -1165,7 +1526,11 @@ function Employee({ email }) {
             imprimirCocina({
              titulo: 'WEB #' + o.num,
              sub: `${o.mod} · ${o.who}`,
-             items: (o.items || []).map(i => ({ cant: i.q, desc: i.n })),
+             items: (o.items || []).map(i => ({
+              cant: i.q,
+              desc: i.n,
+              nota: i.nota,
+             })),
             })
            }
           >
@@ -1192,18 +1557,16 @@ function Employee({ email }) {
     <div className="p-card">
      <h3>Venta presencial (sellos)</h3>
      <div className="p-chips">
-      {menu
-       .filter(p => !agotado(p))
-       .map(p => (
-        <motion.button
-         key={p.id}
-         whileTap={{ scale: .92 }}
-         onClick={() => setSale(s => ({ ...s, [p.id]: (s[p.id] || 0) + 1 }))}
-        >
-         {p.emoji} {p.name}
-         {sale[p.id] ? ` ×${sale[p.id]}` : ''}
-        </motion.button>
-       ))}
+      {menu.filter(vendible).map(p => (
+       <motion.button
+        key={p.id}
+        whileTap={{ scale: .92 }}
+        onClick={() => setSale(s => ({ ...s, [p.id]: (s[p.id] || 0) + 1 }))}
+       >
+        {p.emoji} {p.name}
+        {sale[p.id] ? ` ×${sale[p.id]}` : ''}
+       </motion.button>
+      ))}
      </div>
      <div className="p-row">
       <b>Total</b>
@@ -1289,7 +1652,7 @@ export default function Panels() {
     <div className="p-main" style={{ maxWidth: 420 }}>
      <h3 style={{ marginBottom: '1rem' }}>Acceso del personal</h3>
      <div className="p-card">
-      <LoginForm onDone={() => {}} />
+      <LoginForm onDone={() => {}} soloIngreso />
      </div>
      <p className="p-note" style={{ marginTop: '1rem' }}>
       {sess ? 'Esta cuenta no es del personal. ' : ''}

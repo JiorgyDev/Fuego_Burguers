@@ -152,7 +152,8 @@ export default function App() {
   [cart, setCart] = useState({}),
   [open, setOpen] = useState(false),
   [ready, setReady] = useState(false),
-  [navOpen, setNavOpen] = useState(false)
+  [navOpen, setNavOpen] = useState(false),
+  [notes, setNotes] = useState({}) // nota opcional por producto del carrito: { [id]: 'sin lechuga' }
  const [login, setLogin] = useState(false),
   sess = useSession(),
   user = sess ? sess.name : null,
@@ -199,20 +200,35 @@ export default function App() {
  const total = items.reduce((s, p) => s + p.q * p.price, 0),
   count = items.reduce((s, p) => s + p.q, 0)
 
- const add = p => {
+ const add = (p, quiet) => {
   if (agotado(p)) return say(`${p.name} está agotado`)
   if (soloMartes(p) && !esMartes()) return say(`${p.name} es solo los martes`)
   const hay = typeof p.stock === 'number' ? p.stock : Infinity
   if ((cart[p.id] || 0) >= hay) return say(`Solo quedan ${hay} de ${p.name}`)
   setCart(c => ({ ...c, [p.id]: (c[p.id] || 0) + 1 }))
-  say(`${p.name} agregado`)
+  if (!quiet) say(`${p.name} agregado`)
  }
 
- const dec = id =>
+ const dec = id => {
+  if ((cart[id] || 0) <= 1)
+   setNotes(n => {
+    const m = { ...n }
+    delete m[id]
+    return m
+   })
   setCart(c => {
    const n = { ...c, [id]: c[id] - 1 }
    if (!n[id]) delete n[id]
    return n
+  })
+ }
+
+ // Agrega un texto rápido ("Sin lechuga") a la nota de un producto, sin repetirlo
+ const addNota = (id, t) =>
+  setNotes(n => {
+   const cur = (n[id] || '').trim()
+   if (cur.toLowerCase().includes(t.toLowerCase())) return n
+   return { ...n, [id]: (cur ? cur + ', ' : '') + t }
   })
 
  const send = async () => {
@@ -239,7 +255,10 @@ export default function App() {
    await addDoc(collection(db, 'orders'), {
     uid: sess.uid,
     who: sess.name,
-    items: items.map(p => ({ n: p.name, q: p.q, p: p.price, id: p.id })),
+    items: items.map(p => {
+     const nota = (notes[p.id] || '').trim().slice(0, 80)
+     return { n: p.name, q: p.q, p: p.price, id: p.id, ...(nota ? { nota } : {}) }
+    }),
     count,
     total,
     st: 0,
@@ -248,6 +267,7 @@ export default function App() {
     ts: serverTimestamp(),
    })
    setCart({})
+   setNotes({})
    setOpen(false)
    say('Pedido enviado')
   } catch (e) {
@@ -345,6 +365,94 @@ export default function App() {
       align-items: flex-start;
       gap: .25rem;
      }
+    }
+
+    /* ---- Escritorio: carrito y fondo oscuro bien por encima de todo ---- */
+    @media (min-width: 769px) {
+     .veil {
+      position: fixed !important;
+      inset: 0 !important;
+      z-index: 100 !important;
+      background: rgba(20, 10, 6, .55) !important;
+      -webkit-backdrop-filter: blur(2px);
+      backdrop-filter: blur(2px);
+     }
+     .drawer {
+      z-index: 110 !important;
+      width: 460px !important;
+      max-width: 100% !important;
+      background: #fff8ee !important;
+      box-shadow: -12px 0 40px rgba(0, 0, 0, .35);
+      padding: 1.5rem !important;
+      gap: 1rem;
+      overflow-y: auto;
+     }
+     .modal {
+      z-index: 120 !important;
+     }
+     .toast {
+      z-index: 130 !important;
+     }
+    }
+    /* ---- Líneas del carrito con nota opcional ---- */
+    .cart-line {
+     display: flex;
+     flex-direction: column;
+     gap: .5rem;
+     padding: .85rem 0;
+     border-bottom: 1px solid rgba(0, 0, 0, .1);
+    }
+    .cart-top {
+     display: flex;
+     justify-content: space-between;
+     gap: .75rem;
+     font-weight: 600;
+    }
+    .cart-bot {
+     display: flex;
+     justify-content: space-between;
+     align-items: center;
+    }
+    .cart-qty {
+     display: inline-flex;
+     align-items: center;
+     gap: .6rem;
+    }
+    .cart-qty button {
+     width: 34px;
+     height: 34px;
+     border-radius: 50%;
+     border: 1.5px solid currentColor;
+     background: transparent;
+     color: inherit;
+     font-size: 1.1rem;
+     line-height: 1;
+     cursor: pointer;
+    }
+    .cart-note {
+     width: 100%;
+     box-sizing: border-box;
+     padding: .55rem .8rem;
+     border-radius: .6rem;
+     border: 1.5px solid rgba(0, 0, 0, .2);
+     background: #fff;
+     color: inherit;
+     font: inherit;
+     font-size: 16px;
+    }
+    .cart-chips {
+     display: flex;
+     flex-wrap: wrap;
+     gap: .4rem;
+    }
+    .cart-chips button {
+     padding: .25rem .7rem;
+     border-radius: 999px;
+     border: 1px solid rgba(0, 0, 0, .25);
+     background: #fff;
+     color: inherit;
+     font-size: .8rem;
+     cursor: pointer;
     }
    `}</style>
 
@@ -530,18 +638,50 @@ export default function App() {
        transition={{ type: 'spring', damping: 28, stiffness: 260 }}
       >
        <h3>Tu pedido</h3>
+       {items.length > 0 && (
+        <small style={{ opacity: .7 }}>
+         Puedes agregar una nota a cada producto (opcional).
+        </small>
+       )}
        {items.length ? (
         items.map(p => (
-         <div key={p.id} className="line">
-          <span>
-           {p.q} × {p.name}
-          </span>
-          <span>
-           {money(p.q * p.price)}{' '}
-           <button onClick={() => dec(p.id)} aria-label="Quitar uno">
-            −
-           </button>
-          </span>
+         <div key={p.id} className="cart-line">
+          <div className="cart-top">
+           <span>{p.name}</span>
+           <span>{money(p.q * p.price)}</span>
+          </div>
+          <div className="cart-bot">
+           <span className="cart-qty">
+            <button onClick={() => dec(p.id)} aria-label="Quitar uno">
+             −
+            </button>
+            <b>{p.q}</b>
+            <button onClick={() => add(p, true)} aria-label="Agregar uno">
+             +
+            </button>
+           </span>
+           <small>
+            {p.q} × {money(p.price)}
+           </small>
+          </div>
+          {p.cat === 'Hamburguesas' && (
+           <div className="cart-chips">
+            {['Sin lechuga', 'Sin tomate', 'Sin salsa'].map(t => (
+             <button key={t} onClick={() => addNota(p.id, t)}>
+              {t}
+             </button>
+            ))}
+           </div>
+          )}
+          <input
+           className="cart-note"
+           type="text"
+           maxLength={80}
+           placeholder="Nota opcional: ej. sin lechuga"
+           aria-label={'Nota para ' + p.name}
+           value={notes[p.id] || ''}
+           onChange={e => setNotes(n => ({ ...n, [p.id]: e.target.value }))}
+          />
          </div>
         ))
        ) : (
