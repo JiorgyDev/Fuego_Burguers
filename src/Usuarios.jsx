@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import {
  createUserWithEmailAndPassword,
  sendPasswordResetEmail,
@@ -19,7 +19,8 @@ import './Usuarios.css'
 
 const VACIO = {
  rol: 'cliente',
- nombre: '',
+ nombres: '',
+ apellidos: '',
  usuario: '',
  telefono: '',
  cumple: '',
@@ -35,6 +36,13 @@ const ROL = {
  cliente: 'Cliente',
 }
 
+// Cuentas fijas del sistema (las mismas de fb.js): no tienen ficha en Firestore
+const FIJAS = [
+ ['ccc@fuego.test', 'propietario'],
+ ['bbb@fuego.test', 'empleado'],
+ ['ddd@fuego.test', 'empleado'],
+]
+
 // Clave temporal aleatoria: nadie la ve. La persona crea la suya con el correo que le llega.
 const clave = () => {
  const A = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$',
@@ -43,14 +51,16 @@ const clave = () => {
 }
 
 const fechaCorta = s => (s ? s.split('-').reverse().join('/') : '—')
+const limpiar = t => t.trim().replace(/\s+/g, ' ')
 
 function validar(f) {
- if (f.nombre.trim().length < 2) return 'Escribe el nombre completo.'
- if (!/^[a-z0-9._]{3,20}$/.test(f.usuario.trim().toLowerCase()))
-  return 'El usuario debe tener de 3 a 20 caracteres: letras, números, punto o guion bajo.'
+ if (limpiar(f.nombres).length < 2) return 'Escribe los nombres.'
+ if (limpiar(f.apellidos).length < 2) return 'Escribe los apellidos.'
+ if (!f.cumple) return 'Elige la fecha de nacimiento.'
  if (!/^[0-9+ ]{7,15}$/.test(f.telefono.trim()))
   return 'El teléfono debe tener de 7 a 15 dígitos.'
- if (!f.cumple) return 'Elige la fecha de cumpleaños.'
+ if (!/^[a-z0-9._]{3,20}$/.test(f.usuario.trim().toLowerCase()))
+  return 'El usuario debe tener de 3 a 20 caracteres: letras, números, punto o guion bajo.'
  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim()))
   return 'Escribe un correo válido.'
  return ''
@@ -75,6 +85,7 @@ export default function Usuarios() {
   [err, setErr] = useState(''),
   [filtro, setFiltro] = useState('todos')
  const set = k => e => setF(s => ({ ...s, [k]: e.target.value }))
+ const revisados = useRef(new Set())
 
  useEffect(
   () =>
@@ -93,12 +104,30 @@ export default function Usuarios() {
   []
  )
 
+ // Arregla las cuentas antiguas: les agrega el correo para que puedan ingresar con su usuario
+ useEffect(() => {
+  list.forEach(async u => {
+   if (!u.usuario || !u.email || revisados.current.has(u.id)) return
+   revisados.current.add(u.id)
+   try {
+    const ref = doc(db, 'usernames', u.usuario),
+     s = await getDoc(ref)
+    if (s.exists() && s.data().uid === u.id && !s.data().email)
+     await updateDoc(ref, { email: u.email })
+   } catch (e) {
+    console.error('No se pudo actualizar el usuario', u.usuario, e)
+   }
+  })
+ }, [list])
+
  const crear = async () => {
   setMsg(null)
   const v = validar(f)
   if (v) return setMsg({ t: 'err', x: v })
   const usuario = f.usuario.trim().toLowerCase(),
-   email = f.email.trim().toLowerCase()
+   email = f.email.trim().toLowerCase(),
+   nombres = limpiar(f.nombres),
+   apellidos = limpiar(f.apellidos)
   setBusy(true)
   let cred = null
   try {
@@ -106,11 +135,13 @@ export default function Usuarios() {
     throw { code: 'usuario-existe' }
    // 1) Cuenta de acceso (en la segunda instancia, sin tocar la sesión del propietario)
    cred = await createUserWithEmailAndPassword(createAuth, email, clave())
-   // 2) Datos en Firestore: el usuario y su nombre de usuario (único), en una sola operación
+   // 2) Datos en Firestore, en una sola operación
    const b = writeBatch(db)
-   b.set(doc(db, 'usernames', usuario), { uid: cred.user.uid })
+   b.set(doc(db, 'usernames', usuario), { uid: cred.user.uid, email })
    b.set(doc(db, 'users', cred.user.uid), {
-    nombre: f.nombre.trim(),
+    nombres,
+    apellidos,
+    nombre: `${nombres} ${apellidos}`,
     usuario,
     telefono: f.telefono.trim(),
     cumple: f.cumple,
@@ -135,7 +166,7 @@ export default function Usuarios() {
      `${ROL[f.rol]} creado ✓ ` +
      (mail
       ? `Le enviamos un correo a ${email} para que elija su contraseña.`
-      : 'No se pudo enviar el correo: puede usar "Olvidé mi contraseña" al ingresar.'),
+      : 'No se pudo enviar el correo para crear su contraseña.'),
    })
   } catch (x) {
    if (cred) {
@@ -160,7 +191,19 @@ export default function Usuarios() {
   }
  }
 
- const vista = list.filter(u => filtro === 'todos' || u.rol === filtro)
+ const fijas = FIJAS.filter(([e]) => !list.some(u => u.email === e)).map(
+  ([email, rol]) => ({ id: email, nombre: email.split('@')[0], email, rol, fija: true })
+ )
+ const vista = [...fijas, ...list].filter(
+  u => filtro === 'todos' || u.rol === filtro
+ )
+
+ const campo = (k, titulo, extra) => (
+  <label className={k === 'email' ? 'full' : undefined}>
+   {titulo}
+   <input value={f[k]} onChange={set(k)} autoComplete="off" {...extra} />
+  </label>
+ )
 
  return (
   <div className="usr">
@@ -180,48 +223,12 @@ export default function Usuarios() {
      ))}
     </div>
     <div className="usr-form">
-     <label>
-      Nombre completo
-      <input
-       value={f.nombre}
-       onChange={set('nombre')}
-       autoComplete="off"
-       placeholder="Ej. María Quispe"
-      />
-     </label>
-     <label>
-      Usuario
-      <input
-       value={f.usuario}
-       onChange={set('usuario')}
-       autoComplete="off"
-       placeholder="Ej. maria.q"
-      />
-     </label>
-     <label>
-      Teléfono
-      <input
-       value={f.telefono}
-       onChange={set('telefono')}
-       inputMode="tel"
-       autoComplete="off"
-       placeholder="Ej. 73732723"
-      />
-     </label>
-     <label>
-      Fecha de cumpleaños
-      <input type="date" value={f.cumple} onChange={set('cumple')} />
-     </label>
-     <label className="full">
-      Email
-      <input
-       type="email"
-       value={f.email}
-       onChange={set('email')}
-       autoComplete="off"
-       placeholder="correo@ejemplo.com"
-      />
-     </label>
+     {campo('nombres', 'Nombres', { placeholder: 'Ej. María Elena' })}
+     {campo('apellidos', 'Apellidos', { placeholder: 'Ej. Quispe Mamani' })}
+     {campo('cumple', 'Fecha de nacimiento', { type: 'date' })}
+     {campo('telefono', 'Teléfono', { inputMode: 'tel', placeholder: 'Ej. 73732723' })}
+     {campo('usuario', 'Usuario', { autoCapitalize: 'none', placeholder: 'Ej. maria.q' })}
+     {campo('email', 'Correo', { type: 'email', placeholder: 'correo@ejemplo.com' })}
     </div>
     <p className="p-note">
      No se pide contraseña: la persona recibe un correo para crear la suya.
@@ -249,6 +256,7 @@ export default function Usuarios() {
       <option value="todos">Todos</option>
       <option value="cliente">Clientes</option>
       <option value="empleado">Empleados</option>
+      <option value="propietario">Propietarios</option>
      </select>
     </div>
     {err && <p className="p-note">No se pudieron leer los usuarios ({err}).</p>}
@@ -256,10 +264,12 @@ export default function Usuarios() {
      vista.map(u => (
       <div key={u.id} className="p-row usr-row">
        <span>
-        <b>{u.nombre}</b> <small>@{u.usuario}</small>
+        <b>{u.nombre}</b> {u.usuario && <small>@{u.usuario}</small>}
         <br />
         <small>
-         {u.email} · {u.telefono} · 🎂 {fechaCorta(u.cumple)}
+         {[u.email, u.telefono, u.cumple && `🎂 ${fechaCorta(u.cumple)}`]
+          .filter(Boolean)
+          .join(' · ')}
         </small>
        </span>
        <span style={{ display: 'flex', gap: '.6rem', alignItems: 'center' }}>
@@ -267,14 +277,16 @@ export default function Usuarios() {
          {ROL[u.rol] || u.rol}
         </span>
         {u.activo === false && <span className="p-badge bad">Inactivo</span>}
-        <button className="btn alt" onClick={() => toggle(u)}>
-         {u.activo === false ? 'Activar' : 'Desactivar'}
-        </button>
+        {!u.fija && u.id !== auth.currentUser?.uid && (
+         <button className="btn alt" onClick={() => toggle(u)}>
+          {u.activo === false ? 'Activar' : 'Desactivar'}
+         </button>
+        )}
        </span>
       </div>
      ))
     ) : (
-     <p className="p-note">Aún no hay usuarios creados desde aquí.</p>
+     <p className="p-note">Aún no hay usuarios.</p>
     )}
    </div>
   </div>

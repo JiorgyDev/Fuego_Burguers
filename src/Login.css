@@ -1,0 +1,78 @@
+.lg {
+ display: flex;
+ flex-direction: column;
+ gap: .8rem;
+ max-height: 80vh;
+ max-height: 80dvh;
+ overflow-y: auto;
+ padding: 2px;
+}
+
+.lg h3 {
+ margin: 0;
+}
+
+.lg label {
+ display: block;
+ font-size: .9rem;
+ font-weight: 600;
+ text-align: left;
+}
+
+.lg input:not([type='checkbox']) {
+ display: block;
+ width: 100%;
+ box-sizing: border-box;
+ margin-top: .3rem;
+ min-height: 44px;
+ font-size: 16px; /* evita el zoom en iPhone */
+}
+
+.lg-pasos {
+ display: grid;
+ grid-template-columns: 1fr 1fr;
+ gap: .5rem;
+ font-size: .8rem;
+}
+
+.lg-pasos span {
+ border-top: 4px solid rgba(128, 128, 128, .3);
+ padding-top: .35rem;
+ opacity: .6;
+}
+
+.lg-pasos span.on {
+ border-color: var(--red, #d62828);
+ opacity: 1;
+}
+
+.lg label.lg-ver {
+ display: flex;
+ align-items: center;
+ gap: .45rem;
+ font-weight: 400;
+}
+
+.lg-err {
+ margin: 0;
+ color: var(--red, #d62828);
+ font-size: .9rem;
+}
+
+.lg .btn {
+ flex-shrink: 0;
+}
+
+.lg-link {
+ background: none;
+ border: 0;
+ color: inherit;
+ text-decoration: underline;
+ cursor: pointer;
+}
+
+.lg-ok {
+ margin: 0;
+ color: #2e7d32;
+ font-size: .9rem;
+}

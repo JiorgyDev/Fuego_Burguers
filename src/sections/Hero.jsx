@@ -9,7 +9,7 @@ import {
 import { SD } from '../Splash'
 import { Weave, Typewriter, EASE } from '../components/motion'
 import heroVideo from '../assets/heroFuego.mp4'
-import heroPoster from '../assets/hero-poster.jpg'
+// import heroPoster from '../assets/hero-poster.jpg'
 
 const mediaStyle = {
   position: 'absolute',
@@ -36,13 +36,13 @@ function HeroMedia() {
     else v.pause()
   }, [inView, still])
 
-  if (still) return <img src={heroPoster} alt="" style={mediaStyle} />
+  // if (still) return <img src={heroPoster} alt="" style={mediaStyle} />
 
   return (
     <video
       ref={ref}
       src={heroVideo}
-      poster={heroPoster}
+      // poster={heroPoster}
       autoPlay
       muted
       loop

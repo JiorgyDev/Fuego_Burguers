@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, Fragment } from 'react'
 import { signOut } from 'firebase/auth'
 import {
  addDoc,
@@ -15,6 +15,7 @@ import Reclamar from './Reclamar'
 import RedeemBox from './Redeembox'
 import Splash, { Rot, Roll, SD } from './Splash'
 import LoginForm from './Login'
+import Telefono, { telValido } from './Telefono'
 import {
  motion,
  AnimatePresence,
@@ -22,7 +23,7 @@ import {
  useScroll,
  useTransform,
 } from 'framer-motion'
-import { CATS, PROMOS, money, soloMartes, esMartes } from './data'
+import { CATS, PROMOS, PAGO, money, soloMartes, esMartes } from './data'
 import useMenu, { agotado } from './useMenu'
 import Hero from './sections/Hero'
 import Historia from './sections/Historia'
@@ -32,6 +33,59 @@ import Club from './sections/Club'
 import Contacto, { Footer } from './sections/Contacto'
 import SectionNav, { useActiveSection } from './components/SectionNav'
 import ColorFlow from './components/ColorFlow'
+import MisPedidos from './MisPedidos'
+import Cumple from './Cumple'
+
+// ---- Avisos al cliente cuando cambia el estado de su pedido ----
+let _ac = null
+const AC = typeof window !== 'undefined' ? window.AudioContext || window.webkitAudioContext : null
+
+// Se llama en un toque del cliente (al enviar el pedido): desbloquea el sonido y pide permiso de notificaciones
+const prepararAvisos = () => {
+ try {
+  if (AC) {
+   _ac = _ac || new AC()
+   if (_ac.state === 'suspended') _ac.resume()
+  }
+ } catch {}
+ try {
+  if (typeof Notification !== 'undefined' && Notification.permission === 'default')
+   Notification.requestPermission()
+ } catch {}
+}
+
+// Dos tonos hacia arriba = buena noticia; tonos graves = mala noticia
+const pitido = ok => {
+ try {
+  if (!_ac || _ac.state !== 'running') return
+  const t = _ac.currentTime
+  ;(ok ? [660, 880] : [330, 247]).forEach((f, i) => {
+   const o = _ac.createOscillator(),
+    g = _ac.createGain()
+   o.type = 'sine'
+   o.frequency.value = f
+   g.gain.setValueAtTime(0.0001, t + i * 0.22)
+   g.gain.exponentialRampToValueAtTime(0.5, t + i * 0.22 + 0.02)
+   g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.22 + 0.2)
+   o.connect(g)
+   g.connect(_ac.destination)
+   o.start(t + i * 0.22)
+   o.stop(t + i * 0.22 + 0.25)
+  })
+ } catch {}
+}
+
+// Texto del estado del pedido que ve el cliente en "Mis pedidos"
+const etiquetaPedido = o =>
+ o.pe === 'por_verificar'
+  ? 'Esperando confirmación de pago'
+  : o.pe === 'rechazado'
+  ? 'Pedido cancelado'
+  : o.stn === 1 || o.stn === 2
+  ? 'Preparando pedido'
+  : o.stn === 3
+  ? '¡Listo para recoger!'
+  : o.st
 
 const COLORS = [
  '#d62828',
@@ -153,7 +207,10 @@ export default function App() {
   [open, setOpen] = useState(false),
   [ready, setReady] = useState(false),
   [navOpen, setNavOpen] = useState(false),
-  [notes, setNotes] = useState({}) // nota opcional por producto del carrito: { [id]: 'sin lechuga' }
+  [notes, setNotes] = useState({}), // nota opcional por producto del carrito: { [id]: 'sin lechuga' }
+  [pagando, setPagando] = useState(false), // pantalla de pago con QR dentro del carrito
+  [enviando, setEnviando] = useState(false),
+  [aviso, setAviso] = useState(null) // aviso grande al cliente: { tipo, icono, t, d }
  const [login, setLogin] = useState(false),
   sess = useSession(),
   user = sess ? sess.name : null,
@@ -161,6 +218,9 @@ export default function App() {
   // El círculo de sellos muestra el avance de la recompensa actual (0 a 5).
   rec = useRecompensas(sess && sess.uid),
   stamps = Math.min(5, rec.sellos)
+   const [tel, setTel] = useState('')
+    const [verPedidos, setVerPedidos] = useState(false)
+
  const [orders, setOrders] = useState([]),
   [toast, setToast] = useState('')
  const { list: MENU } = useMenu() // menú y stock en vivo desde Firestore (con respaldo en data.js)
@@ -169,32 +229,93 @@ export default function App() {
   ho = useTransform(scrollY, [0, 350], [1, 0]),
   y = useTransform(scrollY, [0, 600], [0, 150])
 
+ // Al cerrar el carrito se sale de la pantalla de pago
+ useEffect(() => {
+  if (!open) setPagando(false)
+      if (!open) setVerPedidos(false)
+ }, [open])
+
  const say = m => {
   setToast(m)
   setTimeout(() => setToast(''), 2500)
  }
 
+ const avisoTimer = useRef(null),
+  prevPedidos = useRef(null)
+
+ const avisar = a => {
+  setAviso(a)
+  clearTimeout(avisoTimer.current)
+  avisoTimer.current = setTimeout(() => setAviso(null), 12000)
+  pitido(a.tipo !== 'mal')
+  try {
+   navigator.vibrate && navigator.vibrate(a.tipo === 'mal' ? [400] : [200, 100, 200])
+  } catch {}
+  try {
+   if (typeof Notification !== 'undefined' && Notification.permission === 'granted')
+    new Notification(a.t, { body: a.d })
+  } catch {}
+ }
+
  useEffect(() => {
+  prevPedidos.current = null // al cambiar de sesión se empieza de cero (sin avisos por pedidos viejos)
+    setTel('')
   if (!sess) {
    setOrders([])
    return
   }
   return onSnapshot(
    query(collection(db, 'orders'), where('uid', '==', sess.uid)),
-   s =>
+   s => {
+    const docs = s.docs.map(d => ({ id: d.id, ...d.data() }))
+    if (prevPedidos.current) {
+     docs.forEach(x => {
+      const p = prevPedidos.current[x.id]
+      if (!p) return // pedido recién creado por este mismo cliente
+      if (x.pagoEstado === 'rechazado' && p.pe !== 'rechazado')
+       avisar({
+        tipo: 'mal',
+        icono: '❌',
+        t: `Pedido #${x.num} cancelado`,
+        d: 'No recibimos tu pago, por eso lo cancelamos.',
+       })
+      else if (x.st === 3 && p.st < 3)
+       avisar({
+        tipo: 'ok',
+        icono: '🔔',
+        t: `¡Tu pedido #${x.num} está listo!`,
+        d: 'Ya puedes pasar a recogerlo.',
+       })
+      else if (x.st >= 1 && p.st === 0 && x.pagoEstado !== 'rechazado')
+       avisar({
+        tipo: 'ok',
+        icono: '👨‍🍳',
+        t: `Preparando tu pedido #${x.num}`,
+        d: 'Confirmamos tu pago. Ya estamos en ello.',
+       })
+     })
+    }
+    prevPedidos.current = Object.fromEntries(
+     docs.map(x => [x.id, { st: x.st, pe: x.pagoEstado }])
+    )
     setOrders(
-     s.docs
-      .map(d => d.data())
+     docs
       .sort((a, b) => (b.ts?.seconds || 0) - (a.ts?.seconds || 0))
       .map(x => ({
+       id: x.id,
        n: x.num,
        items: x.count,
+       list: x.items,
+       fecha: x.ts?.toDate().toLocaleDateString('es-BO', { timeZone: 'America/La_Paz' }),
        total: x.total,
        st: FLOW[x.st],
+       stn: x.st,
+       pe: x.pagoEstado,
       }))
     )
+   }
   )
- }, [sess])
+ }, [sess]) // eslint-disable-line react-hooks/exhaustive-deps
 
  const items = MENU.filter(p => cart[p.id]).map(p => ({ ...p, q: cart[p.id] }))
  const total = items.reduce((s, p) => s + p.q * p.price, 0),
@@ -231,11 +352,12 @@ export default function App() {
    return { ...n, [id]: (cur ? cur + ', ' : '') + t }
   })
 
- const send = async () => {
+ // Revisa sesión, promos de martes y stock. Devuelve true si se puede seguir.
+ const validar = () => {
   if (!user) {
    setOpen(false)
    setLogin(true)
-   return
+   return false
   }
   // Si quedó en el carrito una promo de martes y ya no es martes, se quita
   const promo = items.find(p => soloMartes(p) && !esMartes())
@@ -245,16 +367,38 @@ export default function App() {
     delete n[promo.id]
     return n
    })
-   return say(`${promo.name} es solo los martes. Lo quitamos de tu pedido.`)
+   say(`${promo.name} es solo los martes. Lo quitamos de tu pedido.`)
+   return false
   }
   const sin = items.find(
    p => agotado(p) || (typeof p.stock === 'number' && p.q > p.stock)
   )
-  if (sin) return say(`No alcanza el stock de ${sin.name}. Ajusta tu pedido.`)
+  if (sin) {
+   say(`No alcanza el stock de ${sin.name}. Ajusta tu pedido.`)
+   return false
+  }
+  return true
+ }
+
+ // Paso 1: del carrito pasa a la pantalla de pago con QR
+ const send = () => {
+  if (validar()) {
+   setPagando(true)
+  }
+ }
+
+ // Paso 2: el cliente ya pagó con el QR. Recién ahí se crea el pedido,
+ // que el local solo prepara cuando confirma que el pago llegó.
+ const enviar = async () => {
+  prepararAvisos()
+  if (!validar()) return
+    if (!telValido(tel)) return say('Escribe tu número de teléfono')
+  setEnviando(true)
   try {
    await addDoc(collection(db, 'orders'), {
     uid: sess.uid,
     who: sess.name,
+    tel: tel.trim(),
     items: items.map(p => {
      const nota = (notes[p.id] || '').trim().slice(0, 80)
      return { n: p.name, q: p.q, p: p.price, id: p.id, ...(nota ? { nota } : {}) }
@@ -264,15 +408,26 @@ export default function App() {
     st: 0,
     mod: 'Recoger',
     num: Math.floor(Math.random() * 9000) + 1000,
+    pago: 'QR',
+    pagoEstado: 'por_verificar',
     ts: serverTimestamp(),
    })
    setCart({})
    setNotes({})
    setOpen(false)
-   say('Pedido enviado')
+   setPagando(true)
+   say('Pedido enviado. Lo preparamos apenas confirmemos tu pago.')
   } catch (e) {
-   say('No se pudo enviar el pedido')
+   console.error('Error al enviar el pedido:', e)
+   console.log('DIAGNÓSTICO pedido →', {
+    uidSesion: sess && sess.uid,
+    uidFirebase: auth.currentUser && auth.currentUser.uid,
+    emailFirebase: auth.currentUser && auth.currentUser.email,
+    proyecto: db.app.options.projectId,
+   })
+   say('No se pudo enviar el pedido (' + (e.code || e.message) + ')')
   }
+  setEnviando(false)
  }
 
  const words = 'Fuego Hamburguesas'.split(' ')
@@ -480,7 +635,7 @@ export default function App() {
      <div className={'nav-links' + (navOpen ? ' open' : '')}>
       {[
        ['menu', 'Menú'],
-       ['nosotros', 'Nosotros'],
+      //  ['nosotros', 'Nosotros'],
        ['promos', 'Novedades'],
        ['club', 'Club'],
        ['contacto', 'Contacto'],
@@ -524,9 +679,9 @@ export default function App() {
 
    <Hero />
 
-   <Marquee t="Hamburguesas · Papas · Club Fuego" />
+   {/* <Marquee t="Hamburguesas · Papas · Club Fuego" /> */}
 
-   <Historia />
+   {/* <Historia /> */}
 
    <Menu menu={MENU} cats={CATS} cat={cat} setCat={setCat} add={add} agotado={agotado} />
 
@@ -589,23 +744,24 @@ export default function App() {
        </button>
       )}
       {user && <RedeemBox say={say} />}
+      {user && <Cumple uid={sess.uid} />}
       {user && <Reclamar rec={rec} sess={sess} say={say} />}
      </div>
      <p className="note" style={{ marginTop: '1rem' }}>
       El sello se acredita con el código o QR que te da el personal. Vale 10
       minutos y se usa una sola vez.
      </p>
-     {user && (
+     {/* {user && (
       <div style={{ marginTop: '2rem' }}>
        <h3 style={{ color: 'var(--bone)' }}>Mis pedidos</h3>
        {orders.length ? (
         orders.map(o => (
-         <div key={o.n} className="line">
+         <div key={o.id} className="line">
           <span>
            Pedido #{o.n} · {o.items} productos
           </span>
           <span>
-           {money(o.total)} · {o.st}
+           {money(o.total)} · {etiquetaPedido(o)}
           </span>
          </div>
         ))
@@ -613,7 +769,7 @@ export default function App() {
         <p className="note">Aún no tienes pedidos. Agrega algo del menú.</p>
        )}
       </div>
-     )}
+     )} */}
     </div>
    </Club>
 
@@ -622,7 +778,7 @@ export default function App() {
 
    <AnimatePresence>
     {open && (
-     <>
+     <Fragment key="carrito">
       <motion.div
        className="veil"
        initial={{ opacity: 0 }}
@@ -637,6 +793,84 @@ export default function App() {
        exit={{ x: '100%' }}
        transition={{ type: 'spring', damping: 28, stiffness: 260 }}
       >
+              {verPedidos ? (
+                <MisPedidos
+         orders={orders}
+         onVolver={() => setVerPedidos(false)}
+         menu={MENU}
+         cart={cart}
+         setCart={setCart}
+         setNotes={setNotes}
+         say={say}
+        />
+       ) : pagando ? (
+        <>
+         <h3>Paga con QR</h3>
+         <p style={{ margin: 0 }}>
+          Total a pagar: <b style={{ fontSize: '1.4rem' }}>{money(total)}</b>
+         </p>
+         <ol
+          style={{
+           margin: 0,
+           paddingLeft: '1.2rem',
+           display: 'grid',
+           gap: '.35rem',
+           fontSize: '.95rem',
+          }}
+         >
+          <li>Abre la app de tu banco y escanea este QR.</li>
+          <li>
+           Paga exactamente <b>{money(total)}</b>.
+          </li>
+          <li>Vuelve aquí y pulsa «Ya pagué, enviar pedido».</li>
+         </ol>
+         <div style={{ textAlign: 'center' }}>
+          <img
+           src={PAGO.qr}
+           alt="QR de pago"
+           onError={e => {
+            e.currentTarget.style.display = 'none'
+            e.currentTarget.nextSibling.style.display = 'block'
+           }}
+           style={{
+            maxWidth: 'min(260px, 100%)',
+            borderRadius: 12,
+            background: '#fff',
+            padding: 8,
+           }}
+          />
+          <p style={{ display: 'none' }} className="note">
+           El QR de pago aún no está disponible. Avísanos por WhatsApp.
+          </p>
+          {PAGO.titular && (
+           <small style={{ display: 'block', opacity: .7 }}>
+            A nombre de {PAGO.titular}
+           </small>
+          )}
+         </div>
+         <small style={{ opacity: .7 }}>
+          Tu pedido se empieza a preparar cuando el local confirme que recibió
+          el pago.
+         </small>
+                  <Telefono uid={sess?.uid} value={tel} onChange={setTel} />
+         <button
+          className="btn red"
+          disabled={enviando}
+          onClick={enviar}
+         >
+          {enviando ? 'Enviando…' : 'Ya pagué, enviar pedido'}
+         </button>
+         <button className="btn" onClick={() => setPagando(false)}>
+          ← Volver al carrito
+         </button>
+        </>
+       ) : (
+        <>
+               {user && (
+        <button className="btn" onClick={() => setVerPedidos(true)}>
+         📦 Mis pedidos
+        </button>
+       )}
        <h3>Tu pedido</h3>
        {items.length > 0 && (
         <small style={{ opacity: .7 }}>
@@ -691,19 +925,21 @@ export default function App() {
         <>
          <b>Total: {money(total)}</b>
          <button className="btn red" onClick={send}>
-          {user ? 'Enviar pedido' : 'Ingresar para pedir'}
+          {user ? 'Continuar al pago' : 'Ingresar para pedir'}
          </button>
         </>
        )}
        <button className="btn" onClick={() => setOpen(false)}>
         Seguir viendo el menú
        </button>
+        </>
+       )}
       </motion.aside>
-     </>
+     </Fragment>
     )}
 
     {login && (
-     <>
+     <Fragment key="login">
       <motion.div
        className="veil"
        initial={{ opacity: 0 }}
@@ -725,11 +961,58 @@ export default function App() {
         }}
        />
       </motion.div>
-     </>
+     </Fragment>
+    )}
+
+    {aviso && (
+     <motion.div
+      key="aviso"
+      role="alert"
+      initial={{ opacity: 0, y: -30, x: '-50%' }}
+      animate={{ opacity: 1, y: 0, x: '-50%' }}
+      exit={{ opacity: 0, y: -30, x: '-50%' }}
+      style={{
+       position: 'fixed',
+       top: '5.5rem',
+       left: '50%',
+       zIndex: 140,
+       width: 'min(92vw, 420px)',
+       background: aviso.tipo === 'mal' ? '#d62828' : '#2e7d32',
+       color: '#fff',
+       borderRadius: '1rem',
+       padding: '1rem 1.1rem',
+       boxShadow: '0 12px 32px rgba(0,0,0,.35)',
+       display: 'flex',
+       gap: '.8rem',
+       alignItems: 'flex-start',
+      }}
+     >
+      <span style={{ fontSize: '1.7rem', lineHeight: 1 }} aria-hidden="true">
+       {aviso.icono}
+      </span>
+      <div style={{ flex: 1 }}>
+       <b style={{ display: 'block' }}>{aviso.t}</b>
+       <small>{aviso.d}</small>
+      </div>
+      <button
+       aria-label="Cerrar aviso"
+       onClick={() => setAviso(null)}
+       style={{
+        background: 'transparent',
+        color: 'inherit',
+        fontSize: '1.2rem',
+        lineHeight: 1,
+        cursor: 'pointer',
+       }}
+      >
+       ✕
+      </button>
+     </motion.div>
     )}
 
     {toast && (
      <motion.div
+      key="toast"
       className="toast"
       initial={{ opacity: 0, y: 20, x: '-50%' }}
       animate={{ opacity: 1, y: 0, x: '-50%' }}

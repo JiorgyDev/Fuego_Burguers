@@ -32,6 +32,8 @@ import Usuarios from './Usuarios'
 import ClubAuditoria from './ClubAuditoria'
 import useMenu, { agotado } from './useMenu'
 import './panels.css'
+import Cliente from './Cliente'
+import RegalosCumple from './RegalosCumple'
 
 const FLOW = ['Pendiente', 'Aceptado', 'En preparación', 'Listo', 'Entregado']
 const PAGOS = ['QR', 'Efectivo', 'Otro', 'Web']
@@ -477,6 +479,72 @@ function Productos() {
  )
 }
 
+// Acepta un pedido web: descuenta el stock de los productos que lleven control de cantidad y lo pasa a "Aceptado".
+// Todo en una sola operación; si no alcanzaba el stock, se acepta igual y se avisa.
+// `extra` guarda más campos en la misma operación (por ejemplo, la confirmación del pago).
+async function aceptarPedido(id, email, byName, extra = {}) {
+ const orf = doc(db, 'orders', id),
+  faltan = []
+ await runTransaction(db, async tx => {
+  faltan.length = 0
+  const o = (await tx.get(orf)).data()
+  if (!o) throw new Error('El pedido ya no existe')
+  const want = {}
+  ;(o.items || []).forEach(i => {
+   const mid = i.id ?? byName[i.n]?.id
+   if (mid != null) want[mid] = (want[mid] || 0) + (Number(i.q) || 0)
+  })
+  const ids = Object.keys(want),
+   refs = ids.map(m => doc(db, 'menu', m))
+  const snaps = await Promise.all(refs.map(r => tx.get(r)))
+  const ups = []
+  snaps.forEach((sn, k) => {
+   if (!sn.exists()) return
+   const d = sn.data()
+   if (typeof d.stock !== 'number') return
+   const q = want[ids[k]]
+   if (d.stock < q) faltan.push(`${d.name} (quedaban ${d.stock}, pidió ${q})`)
+   const n = Math.max(0, d.stock - q)
+   if (n < d.stock)
+    ups.push([refs[k], n === 0 ? { stock: 0, out: true } : { stock: n }])
+  })
+  ups.forEach(([r, data]) => tx.update(r, data))
+  tx.update(orf, { st: increment(1), by: email, ...extra })
+ })
+ if (faltan.length)
+  alert(
+   'Atención: no alcanzaba el stock de ' +
+    faltan.join(', ') +
+    '. Avisa al cliente.'
+  )
+}
+
+// Validar un pago por QR desde la vista del propietario: confirma el pago y acepta el pedido
+const confirmarPagoOrden = async (id, byName) => {
+ try {
+  await aceptarPedido(id, auth.currentUser?.email || '', byName, {
+   pagoEstado: 'confirmado',
+   pagoPor: auth.currentUser?.email || '',
+   pagoAt: serverTimestamp(),
+  })
+ } catch (e) {
+  alert('No se pudo confirmar el pago: ' + (e.code || e.message))
+ }
+}
+
+const rechazarPagoOrden = async id => {
+ if (!window.confirm('¿El pago no llegó? Se cancelará este pedido.')) return
+ try {
+  await updateDoc(doc(db, 'orders', id), {
+   pagoEstado: 'rechazado',
+   pagoPor: auth.currentUser?.email || '',
+   pagoAt: serverTimestamp(),
+  })
+ } catch (e) {
+  alert('No se pudo cancelar el pedido: ' + (e.code || e.message))
+ }
+}
+
 function Owner() {
  const tabs = [
    'Resumen',
@@ -491,6 +559,9 @@ function Owner() {
   [emp, setEmp] = useState('todos')
  const orders = useOrders(),
   { list, err } = useComandas(f),
+  { list: menuO } = useMenu(),
+  byNameO = Object.fromEntries(menuO.map(x => [x.name, x])),
+  esperando = orders.filter(o => o.pagoEstado === 'por_verificar'),
   day = list.filter(c => c.fecha === f),
   // Empleados que registraron comandas ese día (para el filtro y los totales)
   empleados = [...new Set(day.map(c => c.by).filter(Boolean))].sort(),
@@ -531,6 +602,37 @@ function Owner() {
  return (
   <>
    <Tabs list={tabs} t={t} set={setT} />
+   {esperando.length > 0 && (
+    <div
+     role="alert"
+     style={{
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: '.8rem',
+      flexWrap: 'wrap',
+      background: 'var(--red)',
+      color: '#fff',
+      padding: '.8rem 1rem',
+      borderRadius: '1rem',
+      marginBottom: '1rem',
+     }}
+    >
+     <b>
+      ⏳ {esperando.length} pedido{esperando.length === 1 ? '' : 's'} web
+      esperando confirmación de pago
+     </b>
+     {t !== 'Pedidos' && (
+      <button
+       className="btn"
+       style={{ background: '#fff', color: 'var(--red)', border: 0 }}
+       onClick={() => setT('Pedidos')}
+      >
+       Ver pedidos
+      </button>
+     )}
+    </div>
+   )}
    {err && (
     <p className="p-note" style={{ margin: '1rem 0' }}>
      No se pudieron leer las comandas ({err}). Revisa las reglas de Firestore y
@@ -620,15 +722,45 @@ function Owner() {
         orders.map(o => (
          <div key={o.id} className="p-row">
           <span>
-           #{o.num} · {o.who} · {o.mod}
+           #{o.num} · <Cliente o={o} /> · {o.mod}
            <br />
            <small>{lineasPedido(o)}</small>
           </span>
           <span>
            {money(o.total)}{' '}
-           <span className={'p-badge' + (o.st === 4 ? ' ok' : '')}>
-            {FLOW[o.st]}
-           </span>
+           <span
+            className={
+             'p-badge' +
+             (o.st === 4
+              ? ' ok'
+              : o.pagoEstado === 'por_verificar'
+              ? ' bad'
+              : '')
+            }
+           >
+            {o.pagoEstado === 'por_verificar'
+             ? '⏳ Esperando pago'
+             : FLOW[o.st]}
+           </span>{' '}
+           {o.pagoEstado === 'por_verificar' && (
+            <>
+             <button
+              className="btn alt"
+              onClick={() => rechazarPagoOrden(o.id)}
+             >
+              No llegó
+             </button>{' '}
+             <button
+              className="btn red"
+              onClick={() => confirmarPagoOrden(o.id, byNameO)}
+             >
+              Confirmar y aceptar
+             </button>
+            </>
+           )}
+           {o.pagoEstado === 'rechazado' && (
+            <span className="p-badge bad">Pago no recibido</span>
+           )}
           </span>
          </div>
         ))
@@ -1014,7 +1146,7 @@ function useAvisoPedidos(orders) {
   )
  const ctxRef = useRef(null),
   seen = useRef(null)
- const pend = orders.filter(o => o.st === 0)
+ const pend = orders.filter(o => o.st === 0 && o.pagoEstado !== 'rechazado')
 
  const setOn = v => {
   setOnRaw(v)
@@ -1323,42 +1455,7 @@ function Employee({ email }) {
  // Todo en una sola operación; si no alcanzaba el stock, se acepta igual y se avisa al empleado.
  const byName = Object.fromEntries(menu.map(x => [x.name, x]))
 
- const aceptar = async id => {
-  const orf = doc(db, 'orders', id),
-   faltan = []
-  await runTransaction(db, async tx => {
-   faltan.length = 0
-   const o = (await tx.get(orf)).data()
-   if (!o) throw new Error('El pedido ya no existe')
-   const want = {}
-   ;(o.items || []).forEach(i => {
-    const mid = i.id ?? byName[i.n]?.id
-    if (mid != null) want[mid] = (want[mid] || 0) + (Number(i.q) || 0)
-   })
-   const ids = Object.keys(want),
-    refs = ids.map(m => doc(db, 'menu', m))
-   const snaps = await Promise.all(refs.map(r => tx.get(r)))
-   const ups = []
-   snaps.forEach((sn, k) => {
-    if (!sn.exists()) return
-    const d = sn.data()
-    if (typeof d.stock !== 'number') return
-    const q = want[ids[k]]
-    if (d.stock < q) faltan.push(`${d.name} (quedaban ${d.stock}, pidió ${q})`)
-    const n = Math.max(0, d.stock - q)
-    if (n < d.stock)
-     ups.push([refs[k], n === 0 ? { stock: 0, out: true } : { stock: n }])
-   })
-   ups.forEach(([r, data]) => tx.update(r, data))
-   tx.update(orf, { st: increment(1), by: email })
-  })
-  if (faltan.length)
-   alert(
-    'Atención: no alcanzaba el stock de ' +
-     faltan.join(', ') +
-     '. Avisa al cliente.'
-   )
- }
+ const aceptar = (id, extra) => aceptarPedido(id, email, byName, extra)
 
  const adv = async (id, st, t) => {
   if (busy.current.has(id)) return
@@ -1370,6 +1467,52 @@ function Employee({ email }) {
    alert('No se pudo actualizar el pedido: ' + (e.code || e.message))
   } finally {
    busy.current.delete(id)
+  }
+ }
+
+ // Pago por QR: el local confirma que el dinero llegó antes de aceptar el pedido
+ const confirmarPago = async id => {
+  if (busy.current.has(id)) return
+  busy.current.add(id)
+  try {
+   // Confirma el pago y acepta el pedido (descuenta stock) en una sola operación
+   await aceptar(id, {
+    pagoEstado: 'confirmado',
+    pagoPor: email,
+    pagoAt: serverTimestamp(),
+   })
+  } catch (e) {
+   alert('No se pudo confirmar el pago: ' + (e.code || e.message))
+  } finally {
+   busy.current.delete(id)
+  }
+ }
+
+  const rechazarPago = async id => {
+  if (!window.confirm('¿El pago no llegó? Se cancelará este pedido.')) return
+  try {
+   await updateDoc(doc(db, 'orders', id), {
+    pagoEstado: 'rechazado',
+    pagoPor: email,
+    pagoAt: serverTimestamp(),
+   })
+  } catch (e) {
+   alert('No se pudo cancelar el pedido: ' + (e.code || e.message))
+  }
+ }
+
+ // Pedido ya pagado por QR: al entregar no queda nada por cobrar
+ const entregarPrepago = async o => {
+  if (busy.current.has(o.id)) return
+  busy.current.add(o.id)
+  try {
+   await updateDoc(doc(db, 'orders', o.id), { st: increment(1), by: email })
+   await espejo(o.id)
+   gen(o.total)
+  } catch (e) {
+   alert('No se pudo entregar el pedido: ' + (e.code || e.message))
+  } finally {
+   busy.current.delete(o.id)
   }
  }
 
@@ -1442,6 +1585,7 @@ function Employee({ email }) {
  return (
   <>
    <AvisoPedidos a={aviso} />
+      <RegalosCumple email={email} />
    {qr && (
     <motion.div
      ref={qrRef}
@@ -1497,7 +1641,7 @@ function Employee({ email }) {
      <h3>Pedidos digitales</h3>
      <AnimatePresence>
       {orders
-       .filter(o => o.st < 4)
+       .filter(o => o.st < 4 && o.pagoEstado !== 'rechazado')
        .map(o => (
         <motion.div
          key={o.id}
@@ -1508,7 +1652,7 @@ function Employee({ email }) {
          exit={{ opacity: 0, x: 60 }}
         >
          <span>
-          #{o.num} · {o.who}
+          #{o.num} · <Cliente o={o} />
           <br />
           <b>{lineasPedido(o) || '(sin detalle)'}</b>
           <br />
@@ -1516,9 +1660,25 @@ function Employee({ email }) {
            {o.mod} · {money(o.total)}
            {o.cobrado > 0 && ` · cobrado ${money(o.cobrado)}`}
           </small>
+          {o.pagoEstado && (
+           <>
+            <br />
+            <small>
+             {o.pagoEstado === 'por_verificar'
+              ? `💰 El cliente dice que ya pagó ${money(o.total)}. Revisa tu banco.`
+              : '✓ Pago por QR confirmado'}
+            </small>
+           </>
+          )}
          </span>
          <span style={{ display: 'flex', gap: '.6rem', alignItems: 'center' }}>
-          <span className="p-badge">{FLOW[o.st]}</span>
+          <span
+           className={
+            'p-badge' + (o.pagoEstado === 'por_verificar' ? ' bad' : '')
+           }
+          >
+           {o.pagoEstado === 'por_verificar' ? '⏳ Esperando pago' : FLOW[o.st]}
+          </span>
           <button
            className="btn alt"
            title="Imprimir ticket de cocina"
@@ -1536,20 +1696,43 @@ function Employee({ email }) {
           >
            🖨 Imprimir
           </button>
-          <motion.button
-           whileTap={{ scale: .92 }}
-           className="btn red"
-           onClick={() =>
-            o.st === 3 ? setCw(o.id) : adv(o.id, o.st, o.total)
-           }
-          >
-           {o.st === 3 ? 'Cobrar y entregar' : FLOW[o.st + 1]}
-          </motion.button>
+          {o.pagoEstado === 'por_verificar' ? (
+           <>
+            <button className="btn alt" onClick={() => rechazarPago(o.id)}>
+             No llegó
+            </button>
+            <motion.button
+             whileTap={{ scale: .92 }}
+             className="btn red"
+             onClick={() => confirmarPago(o.id)}
+            >
+             Confirmar y aceptar
+            </motion.button>
+           </>
+          ) : (
+           <motion.button
+            whileTap={{ scale: .92 }}
+            className="btn red"
+            onClick={() =>
+             o.st === 3
+              ? o.pagoEstado === 'confirmado'
+                ? entregarPrepago(o)
+                : setCw(o.id)
+              : adv(o.id, o.st, o.total)
+            }
+           >
+            {o.st === 3
+             ? o.pagoEstado === 'confirmado'
+               ? 'Entregar'
+               : 'Cobrar y entregar'
+             : FLOW[o.st + 1]}
+           </motion.button>
+          )}
          </span>
         </motion.div>
        ))}
      </AnimatePresence>
-     {orders.every(o => o.st === 4) && (
+     {orders.every(o => o.st === 4 || o.pagoEstado === 'rechazado') && (
       <p>Sin pedidos pendientes. Todo entregado.</p>
      )}
     </div>

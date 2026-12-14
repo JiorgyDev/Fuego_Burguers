@@ -1,3 +1,5 @@
+import qrPago from './assets/qr-pago.png'
+
 export const MONEDA = 'Bs'
 export const money = n => `${MONEDA} ${n.toFixed(2)}`
 
@@ -243,14 +245,14 @@ export const PROMOS = [
     t: 'Combo 2x1 Burger Simple',
     d: 'Solo los martes: dos Burger Simple por 25 Bs. Pan, tomate, queso mozzarella, carne y lechuga.',
   },
-  {
-    t: 'Alitas para compartir',
-    d: 'Elige 6, 12 o 24 alitas. Puro sabor.',
-  },
-  {
-    t: 'El sabor que te encanta',
-    d: 'Arma tu burger a tu gusto con extras: carne, piña, tocino, huevo y papas.',
-  },
+  // {
+  //   t: 'Alitas para compartir',
+  //   d: 'Elige 6, 12 o 24 alitas. Puro sabor.',
+  // },
+  // {
+  //   t: 'El sabor que te encanta',
+  //   d: 'Arma tu burger a tu gusto con extras: carne, piña, tocino, huevo y papas.',
+  // },
 ]
 
 // Productos que solo se venden los martes (el Combo 2x1 es el id 1)
@@ -262,3 +264,7 @@ export const esMartes = () =>
     weekday: 'long',
     timeZone: 'America/La_Paz',
   }).format(new Date()) === 'Tuesday'
+
+// Pago con QR: la imagen está en src/assets/qr-pago.png (se importa arriba).
+// "titular" es el nombre que verá el cliente debajo del QR.
+export const PAGO = { qr: qrPago, titular: 'Fuego Burger' }

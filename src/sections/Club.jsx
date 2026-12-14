@@ -115,14 +115,14 @@ export default function Club({ user, stamps = 0, children }) {
       />
 
       <div className="wrap" style={{ position: 'relative' }}>
-        <Words text="Club Fuego" />
-        <Rv>
+        {/* <Words text="Club Fuego" /> */}
+        {/* <Rv>
           <p style={{ maxWidth: '36rem' }}>
             Junta 5 sellos y tu próxima hamburguesa va gratis.
           </p>
-        </Rv>
+        </Rv> */}
 
-        <div
+        {/* <div
           className="stamps"
           role="img"
           aria-label={
@@ -156,13 +156,13 @@ export default function Club({ user, stamps = 0, children }) {
               </motion.span>
             </motion.div>
           ))}
-        </div>
+        </div> */}
 
-        {!user && (
+        {/* {!user && (
           <p className="note" style={{ color: 'inherit', opacity: 0.75, marginTop: '-.5rem' }}>
             Así se va llenando tu tarjeta con cada visita.
           </p>
-        )}
+        )} */}
 
         {children}
       </div>

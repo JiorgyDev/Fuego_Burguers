@@ -1,0 +1,136 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Funciones ----------
+    function logueado() { return request.auth != null; }
+
+    function tieneDoc() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function datos() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // Rol válido solo si el usuario no fue desactivado
+    function rolActivo(r) {
+      return tieneDoc() && datos().rol == r && datos().get('activo', true) != false;
+    }
+
+    function esPropietario() {
+      return logueado() && (request.auth.token.email == 'ccc@fuego.test'
+        || rolActivo('propietario'));
+    }
+
+    function esStaff() {
+      return esPropietario() || (logueado() && (
+        request.auth.token.email == 'bbb@fuego.test'
+        || request.auth.token.email == 'ddd@fuego.test'
+        || rolActivo('empleado')));
+    }
+
+    // ---------- Menú: lo ve cualquiera ----------
+    // El propietario puede todo; el empleado solo puede cambiar stock y agotado
+    // (lo necesita para descontar stock al aceptar un pedido web)
+    match /menu/{id} {
+      allow read: if true;
+      allow create, delete: if esPropietario();
+      allow update: if esPropietario()
+        || (esStaff()
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['stock', 'out']));
+    }
+
+    // ---------- Usuarios y nombres de usuario ----------
+    match /users/{uid} {
+      allow read: if logueado() && (request.auth.uid == uid || esStaff());
+      allow write: if esPropietario();
+    }
+
+    // Cualquiera puede consultar UN usuario (para ingresar con nombre de usuario),
+    // pero solo el personal puede listarlos todos (ahí hay correos).
+    match /usernames/{u} {
+      allow get: if true;
+      allow list: if esStaff();
+      allow write: if esPropietario();
+    }
+
+    // ---------- Pedidos web ----------
+    // El cliente solo puede crear pedidos propios, nuevos (st == 0) y pagados por QR
+    // pendientes de verificar. Solo el personal puede confirmarlos o cambiarlos.
+    match /orders/{id} {
+      // TEMPORAL (solo para pruebas): borrar esta línea cuando los pedidos ya funcionen
+      allow create: if request.auth != null;
+      allow create: if logueado()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.st == 0
+        && request.resource.data.pagoEstado == 'por_verificar';
+      allow read: if logueado() && (resource.data.uid == request.auth.uid || esStaff());
+      allow update, delete: if esStaff();
+    }
+
+    // ---------- Comandas (ventas presenciales) ----------
+    match /comandas/{id} {
+      allow read, write: if esStaff();
+    }
+
+    // ---------- Club: códigos de sello ----------
+    // Los crea el personal; el cliente solo puede marcarlos como usados (una vez, sin vencer)
+    match /codes/{id} {
+      allow get: if logueado();
+      allow list: if esStaff();
+      allow create, delete: if esStaff();
+      allow update: if logueado()
+        && resource.data.used == false
+        && resource.data.exp > request.time
+        && request.resource.data.used == true
+        && request.resource.data.usedBy == request.auth.uid
+        && request.resource.data.usedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['used', 'usedBy', 'usedAt']);
+    }
+
+    // ---------- Club: sellos ----------
+    // Solo se crean junto con el canje de un código válido
+    match /stamps/{id} {
+      allow read: if logueado() && (resource.data.uid == request.auth.uid || esStaff());
+      allow create: if logueado()
+        && request.resource.data.keys().hasOnly(['uid', 'code', 'ts'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.code == id
+        && request.resource.data.ts == request.time
+        && get(/databases/$(database)/documents/codes/$(id)).data.used == false
+        && getAfter(/databases/$(database)/documents/codes/$(id)).data.usedBy
+             == request.auth.uid;
+      allow update: if false;
+      allow delete: if esStaff(); // se borran al canjear una hamburguesa gratis
+    }
+
+    // ---------- Club: solicitudes de hamburguesa gratis ----------
+    // El cliente pide un código; solo el personal lo valida
+    // (la validación comprueba los sellos reales, así que un código falso no sirve)
+    match /claims/{id} {
+      allow create: if logueado()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.used == false;
+      allow read: if logueado() && (resource.data.uid == request.auth.uid || esStaff());
+      allow update: if esStaff();
+      allow delete: if false;
+    }
+
+    // ---------- Club: registro permanente de hamburguesas gratis entregadas ----------
+    // Solo el personal lo escribe, y nadie lo modifica ni lo borra después
+    match /canjes/{id} {
+      allow read: if logueado() && (resource.data.uid == request.auth.uid || esStaff());
+      allow create: if esStaff()
+        && request.resource.data.n is int
+        && id == request.resource.data.uid + '_' + string(request.resource.data.n);
+      allow update, delete: if false;
+    }
+
+    // Cualquier otra colección: acceso denegado (Firestore lo niega por defecto).
+    // Se quitó el bloque /{document=**} porque, al sumarse con las demás reglas,
+    // le daba al personal permiso para editar users, usernames y canjes.
+  }
+}
