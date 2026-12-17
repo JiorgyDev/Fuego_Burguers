@@ -1,9 +1,11 @@
 import { useRef, useState, useEffect } from 'react'
 import {
   motion,
+  AnimatePresence,
   useMotionValue,
   useReducedMotion,
 } from 'framer-motion'
+import { createPortal } from 'react-dom'
 import { money, soloMartes, esMartes, CAT_ICONS } from '../data'
 import { Words, EASE } from '../components/motion'
 
@@ -14,31 +16,146 @@ const CARRUSEL = []
 
 /* ───────── Imagen / emoji de la tarjeta ───────── */
 function Pic({ p, h }) {
+  const [big, setBig] = useState(false)
+
+  // Con la foto ampliada: Escape cierra y la página no se desplaza por detrás
+  useEffect(() => {
+    if (!big) return
+    const esc = e => e.key === 'Escape' && setBig(false)
+    window.addEventListener('keydown', esc)
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      window.removeEventListener('keydown', esc)
+      document.body.style.overflow = prev
+    }
+  }, [big])
+
+  const abrir = p.img
+    ? {
+        role: 'button',
+        tabIndex: 0,
+        'aria-label': `Ampliar foto de ${p.name}`,
+        onClick: () => setBig(true),
+        onKeyDown: e => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            setBig(true)
+          }
+        },
+      }
+    : null
+
   return (
-    <div className="pic" style={{ height: h, overflow: 'hidden' }}>
-      <motion.div
-        variants={{ h: p.img ? { scale: 1.08 } : { scale: 1.14, rotate: -4 } }}
-        transition={{ type: 'spring', stiffness: 260, damping: 16 }}
-        style={p.img ? { width: '100%', height: '100%' } : null}
+    <>
+      <div
+        className="pic"
+                style={{
+          height: p.img ? Math.max(h, 190) : h,
+          overflow: 'hidden',
+          background: p.img ? '#fff' : undefined,
+          cursor: p.img ? 'zoom-in' : undefined,
+        }}
+        {...abrir}
       >
-        {p.img ? (
-          <img
-            src={p.img}
-            alt={p.name}
-            loading="lazy"
-            draggable={false}
-            style={{
-              width: '100%',
-              height: '100%',
-              objectFit: 'cover',
-              display: 'block',
-            }}
-          />
-        ) : (
-          p.emoji
+        <motion.div
+          variants={{ h: p.img ? { scale: 1.08 } : { scale: 1.14, rotate: -4 } }}
+          transition={{ type: 'spring', stiffness: 260, damping: 16 }}
+          style={p.img ? { width: '100%', height: '100%' } : null}
+        >
+          {p.img ? (
+            <img
+              src={p.img}
+              alt={p.name}
+              loading="lazy"
+              draggable={false}
+              style={{
+                width: '100%',
+                height: '100%',
+                objectFit: 'contain',
+                padding: '.5rem',
+                boxSizing: 'border-box',
+                display: 'block',
+              }}
+            />
+          ) : (
+            p.emoji
+          )}
+        </motion.div>
+      </div>
+
+      {p.img &&
+        createPortal(
+          <AnimatePresence>
+            {big && (
+              <motion.div
+                key="visor"
+                role="dialog"
+                aria-modal="true"
+                aria-label={p.name}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setBig(false)}
+                style={{
+                  position: 'fixed',
+                  inset: 0,
+                  zIndex: 200,
+                  background: 'rgba(20,10,6,.82)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '.8rem',
+                  padding: '1rem',
+                }}
+              >
+                <button
+                  aria-label="Cerrar foto"
+                  onClick={e => {
+                    e.stopPropagation()
+                    setBig(false)
+                  }}
+                  style={{
+                    position: 'absolute',
+                    top: '1rem',
+                    right: '1rem',
+                    width: 44,
+                    height: 44,
+                    borderRadius: '50%',
+                    background: '#fff',
+                    color: '#1b1b1b',
+                    fontSize: '1.3rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  ✕
+                </button>
+                <motion.img
+                  src={p.img}
+                  alt={p.name}
+                  initial={{ scale: 0.85, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  exit={{ scale: 0.85, opacity: 0 }}
+                  transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+                  onClick={e => e.stopPropagation()}
+                  style={{
+                    width: 'min(92vw, 560px)',
+                    maxHeight: '75vh',
+                    objectFit: 'contain',
+                    background: '#fff8ee',
+                    borderRadius: 16,
+                    padding: '.6rem',
+                    boxSizing: 'border-box',
+                  }}
+                />
+                <b style={{ color: '#fff' }}>{p.name}</b>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </motion.div>
-    </div>
+    </>
   )
 }
 

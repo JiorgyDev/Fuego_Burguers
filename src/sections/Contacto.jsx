@@ -9,7 +9,7 @@ import { Words, Weave, EASE } from '../components/motion'
 const INFO = {
   direccion: 'San pedro',
   horario: '17:00 a 22:00',
-  whatsapp: '75246613',
+  whatsapp: '57029121',
   instagram: '',
   mapUrl: '',
 }
@@ -18,11 +18,11 @@ function filas(info) {
   const wa = info.whatsapp.replace(/\D/g, '')
   const ig = info.instagram.replace('@', '').trim()
   return [
-    { e: '📍', label: 'Dirección: ', value: info.direccion },
-    { e: '⏰', label: 'Horario ', value: info.horario },
+    { label: '📍 Dirección: ', value: info.direccion },
+    { label: '⏰ Horario ', value: info.horario },
     {
-      e: '💬',
-      label: 'WhatsApp ',
+      
+      label: '💬 WhatsApp ',
       value: info.whatsapp,
       href: wa ? `https://wa.me/${wa}` : '',
     },

@@ -16,6 +16,8 @@ import RedeemBox from './Redeembox'
 import Splash, { Rot, Roll, SD } from './Splash'
 import LoginForm from './Login'
 import Telefono, { telValido } from './Telefono'
+import InstalarApp from './InstalarApp'
+import { useHorario, AvisoHorario } from './Horario'
 import {
  motion,
  AnimatePresence,
@@ -35,6 +37,7 @@ import SectionNav, { useActiveSection } from './components/SectionNav'
 import ColorFlow from './components/ColorFlow'
 import MisPedidos from './MisPedidos'
 import Cumple from './Cumple'
+import { esRetornable } from './retornables'
 
 // ---- Avisos al cliente cuando cambia el estado de su pedido ----
 let _ac = null
@@ -224,6 +227,8 @@ export default function App() {
  const [orders, setOrders] = useState([]),
   [toast, setToast] = useState('')
  const { list: MENU } = useMenu() // menú y stock en vivo desde Firestore (con respaldo en data.js)
+  const horario = useHorario() // ¿el local está abierto ahora? 
+ const MENU_WEB = MENU.filter(p => !esRetornable(p)) // lo que ve el cliente
  const { scrollY, scrollYProgress } = useScroll(),
   hy = useTransform(scrollY, [0, 400], [0, -70]),
   ho = useTransform(scrollY, [0, 350], [1, 0]),
@@ -381,7 +386,8 @@ export default function App() {
  }
 
  // Paso 1: del carrito pasa a la pantalla de pago con QR
- const send = () => {
+  const send = () => {
+  if (!horario.abierto) return say(horario.mensaje)
   if (validar()) {
    setPagando(true)
   }
@@ -649,6 +655,7 @@ export default function App() {
         Mi panel
        </a>
       )}
+            <InstalarApp onClick={() => setNavOpen(false)} />
       <button
        className="btn alt"
        onClick={() => {
@@ -677,13 +684,14 @@ export default function App() {
     </div>
    </nav>
 
+      <AvisoHorario h={horario} fijo />
    <Hero />
 
    {/* <Marquee t="Hamburguesas · Papas · Club Fuego" /> */}
 
    {/* <Historia /> */}
 
-   <Menu menu={MENU} cats={CATS} cat={cat} setCat={setCat} add={add} agotado={agotado} />
+   <Menu menu={MENU_WEB} cats={CATS} cat={cat} setCat={setCat} add={add} agotado={agotado} />
 
    <Marquee t="Novedades · Promociones · Sellos" />
 
@@ -797,7 +805,7 @@ export default function App() {
                 <MisPedidos
          orders={orders}
          onVolver={() => setVerPedidos(false)}
-         menu={MENU}
+         menu={MENU_WEB}
          cart={cart}
          setCart={setCart}
          setNotes={setNotes}
@@ -924,7 +932,8 @@ export default function App() {
        {items.length > 0 && (
         <>
          <b>Total: {money(total)}</b>
-         <button className="btn red" onClick={send}>
+                  <AvisoHorario h={horario} />
+         <button className="btn red" disabled={!horario.abierto} onClick={send}>
           {user ? 'Continuar al pago' : 'Ingresar para pedir'}
          </button>
         </>

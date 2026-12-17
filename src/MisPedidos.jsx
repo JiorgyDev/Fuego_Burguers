@@ -1,16 +1,23 @@
 import { money, soloMartes, esMartes } from './data'
 import { agotado } from './useMenu'
+import { useTiempos } from './Tiempos'
 
+// El cuarto valor es la clave del tiempo estimado (lo edita el propietario en el panel)
 const PASOS = [
- ['🧾', 'Recibimos tu pedido', 'Estamos revisando tu pago.'],
- ['✅', 'Aceptamos tu pedido', 'Tu pago está confirmado.'],
- ['👨‍🍳', 'Estamos preparando', 'Tu pedido está en la cocina.'],
- ['🔔', '¡Ya puedes pasar a recogerlo!', 'Te esperamos.'],
+ ['🧾', 'Recibimos tu pedido', 'Estamos revisando tu pago.', 'recibido'],
+ ['✅', 'Aceptamos tu pedido', 'Tu pago está confirmado.', 'aceptado'],
+ ['👨‍🍳', 'Estamos preparando', 'Tu pedido está en la cocina.', 'preparando'],
+ ['🔔', '¡Ya puedes pasar a recogerlo!', 'Te esperamos.', null],
 ]
 
-function Pedido({ o, onRepetir }) {
+function Pedido({ o, onRepetir, tiempos }) {
  const cancelado = o.pe === 'rechazado',
   entregado = o.stn === 4
+ // Lo que falta: este paso y los siguientes
+ const faltan = PASOS.reduce(
+  (s, p, i) => (i >= o.stn && p[3] ? s + (Number(tiempos?.[p[3]]) || 0) : s),
+  0
+ )
 
  return (
   <div
@@ -35,8 +42,14 @@ function Pedido({ o, onRepetir }) {
    ) : entregado ? (
     <p style={{ margin: '.6rem 0 0' }}>🍔 Entregado. ¡Buen provecho!</p>
    ) : (
-    <ol style={{ listStyle: 'none', margin: '.7rem 0 0', padding: 0 }}>
-     {PASOS.map(([icono, titulo, detalle], i) => {
+    <>
+    {faltan > 0 && (
+     <p style={{ margin: '.6rem 0 0', fontWeight: 600 }}>
+      ⏱ Tiempo estimado: unos {faltan} min
+     </p>
+    )}
+    <ol style={{ listStyle: 'none', margin: '.4rem 0 0', padding: 0 }}>
+     {PASOS.map(([icono, titulo, detalle, clave], i) => {
       const actual = i === o.stn,
        hecho = i <= o.stn
       return (
@@ -55,10 +68,16 @@ function Pedido({ o, onRepetir }) {
          <span style={{ fontWeight: actual ? 700 : 400 }}>{titulo}</span>
          {actual && <small style={{ display: 'block' }}>{detalle}</small>}
         </span>
+        {clave && !(i < o.stn) && tiempos?.[clave] > 0 && (
+         <small style={{ marginLeft: 'auto', whiteSpace: 'nowrap' }}>
+          ≈ {tiempos[clave]} min
+         </small>
+        )}
        </li>
       )
      })}
     </ol>
+    </>
    )}
 
    {(entregado || cancelado) && (
@@ -73,6 +92,7 @@ function Pedido({ o, onRepetir }) {
 // Seguimiento e historial dentro del carrito
 export default function MisPedidos({ orders, onVolver, menu, cart, setCart, setNotes, say }) {
  const terminado = o => o.stn === 4 || o.pe === 'rechazado'
+ const tiempos = useTiempos()
  const enCurso = orders.filter(o => !terminado(o)),
   historial = orders.filter(terminado)
 
@@ -116,7 +136,7 @@ export default function MisPedidos({ orders, onVolver, menu, cart, setCart, setN
    <h3>Mis pedidos</h3>
    {!orders.length && <p>Aún no tienes pedidos.</p>}
    {enCurso.map(o => (
-    <Pedido key={o.id} o={o} />
+    <Pedido key={o.id} o={o} tiempos={tiempos} />
    ))}
    {historial.length > 0 && <h3>Historial</h3>}
    {historial.map(o => (

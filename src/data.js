@@ -167,10 +167,11 @@ export const PRODUCTS = [
   {
     id: 17,
     cat: 'Bebidas',
-    name: 'Gaseosa personal',
+    name: 'Gaseosa 300ml',
     desc: 'El complemento ideal.',
-    price: 3,
+    price: 5,
     emoji: '🥤',
+    img: '/fotos/gaseosa300ml.png',
   },
   {
     id: 18,
@@ -187,6 +188,7 @@ export const PRODUCTS = [
     desc: 'El complemento ideal.',
     price: 10,
     emoji: '🥤',
+    img: '/fotos/gaseosa500ml.png'
   },
   {
     id: 20,
@@ -195,6 +197,7 @@ export const PRODUCTS = [
     desc: 'El complemento ideal.',
     price: 20,
     emoji: '💧',
+    img: '/fotos/gaseosa2lts.png'
   },
 
   // Extras
@@ -205,6 +208,7 @@ export const PRODUCTS = [
     desc: 'Medallón de carne adicional.',
     price: 10,
     emoji: '🍖',
+    img: '/fotos/burguer.png'
   },
   {
     id: 22,
@@ -213,6 +217,7 @@ export const PRODUCTS = [
     desc: 'Piña a la plancha para tu hamburguesa.',
     price: 5,
     emoji: '🍍',
+    img: '/fotos/piña.jpg'
   },
   {
     id: 23,
@@ -221,6 +226,7 @@ export const PRODUCTS = [
     desc: 'Porción extra de tocino crocante.',
     price: 4,
     emoji: '🥓',
+    img: '/fotos/tocino.jpg'
   },
   {
     id: 24,
@@ -229,6 +235,7 @@ export const PRODUCTS = [
     desc: 'Huevo frito para tu hamburguesa.',
     price: 3,
     emoji: '🍳',
+    img: '/fotos/huevo.jpg'
   },
   {
     id: 25,
@@ -237,6 +244,16 @@ export const PRODUCTS = [
     desc: 'Porción de papas fritas doradas y crocantes.',
     price: 12,
     emoji: '🍟',
+    img: '/fotos/papas.png'
+    
+  },
+    {
+    id: 26,
+    cat: 'Bebidas',
+    name: 'Gaseosa personal',
+    desc: 'El complemento ideal. Retornable: se consume en el local.',
+    price: 3,
+    emoji: '🥤',
   },
 ]
 

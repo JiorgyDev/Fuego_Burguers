@@ -34,6 +34,8 @@ import useMenu, { agotado } from './useMenu'
 import './panels.css'
 import Cliente from './Cliente'
 import RegalosCumple from './RegalosCumple'
+import { TiemposPanel } from './Tiempos'
+import { HorarioPanel } from './Horario'
 
 const FLOW = ['Pendiente', 'Aceptado', 'En preparación', 'Listo', 'Entregado']
 const PAGOS = ['QR', 'Efectivo', 'Otro', 'Web']
@@ -414,6 +416,7 @@ function Productos() {
       desc: x.desc,
       price: x.price,
       emoji: x.emoji,
+      img: x.img || null,
       top: !!x.top,
       out: false,
       stock: null,
@@ -714,7 +717,13 @@ function Owner() {
        )}
       </div>
      )}
-     {t === 'Productos' && <Productos />}
+          {t === 'Productos' && (
+      <>
+      <HorarioPanel />
+       <TiemposPanel />
+       <Productos />
+      </>
+     )}
      {t === 'Pedidos' && (
       <div className="p-card">
        <h3>Pedidos recientes</h3>

@@ -10,7 +10,8 @@ import {
  onSnapshot,
 } from 'firebase/firestore'
 import { db } from './fb'
-import { QrImg } from './Qrparts'
+// import { QrImg } from './Qrparts'
+import { PAGO } from './data'
 import './Seguimiento.css'
 
 // Flujo: tomado → preparando → servido → (cobro: completo, partes iguales o por consumo) → pagado
@@ -323,17 +324,17 @@ export function Cobro({ c, onSave, onClose }) {
      />
     )}
    </fieldset>
-   {pago === 'QR' && qr && puedo && (
+      {pago === 'QR' && puedo && (
     <div className="cmd-qr">
      <div className="box">
-      <QrImg text={qr} />
+      <img
+       src={PAGO.qr}
+       alt="QR de pago"
+       style={{ width: '100%', maxWidth: 240, display: 'block' }}
+      />
      </div>
      <b>{bs(dividida ? monto : c.total)}</b>
-     <code>{qr}</code>
-     <small>QR de demostración. Luego se conecta el QR real de pago.</small>
-     <button type="button" className="btn alt" onClick={() => setQr(rnd())}>
-      Generar otro QR
-     </button>
+     {PAGO.titular && <small>A nombre de {PAGO.titular}</small>}
     </div>
    )}
    <div className="seg-acts">
